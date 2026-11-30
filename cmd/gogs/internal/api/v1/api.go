@@ -256,6 +256,7 @@ func RegisterRoutes(f *flamego.Flame) {
 
 		f.Group("/repos", func() {
 			f.Post("/migrate", bind(migrateRepoRequest{}), migrate)
+			f.Patch("/{username}/{reponame}", repoAssignment(), reqRepoAdmin(), bind(editRepoRequest{}), editRepo)
 			f.Delete("/{username}/{reponame}", repoAssignment(), reqRepoOwner(), deleteRepo)
 
 			f.Group("/{username}/{reponame}", func() {
@@ -405,6 +406,7 @@ func RegisterRoutes(f *flamego.Flame) {
 					f.Post("/keys", bind(createPublicKeyRequest{}), adminCreatePublicKey)
 					f.Post("/orgs", bind(createOrgRequest{}), adminCreateOrg)
 					f.Post("/repos", bind(createRepoRequest{}), adminCreateRepo)
+					f.Patch("/repos/{reponame}", bind(editRepoRequest{}), adminEditRepo)
 				})
 			})
 

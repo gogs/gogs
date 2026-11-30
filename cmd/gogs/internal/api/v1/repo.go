@@ -2,6 +2,8 @@ package v1
 
 import (
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
 
@@ -427,6 +429,192 @@ func deleteRepo(c *apiContext) {
 
 	c.Logger.Debug("Repository deleted", "ownerName", owner.Name, "repoName", repo.Name)
 	c.NoContent()
+}
+
+// editRepoRequest holds the settings of a repository to change. The ones left
+// out stay as they are.
+type editRepoRequest struct {
+	Name          *string `json:"name"`
+	Description   *string `json:"description"`
+	Website       *string `json:"website"`
+	Private       *bool   `json:"private"`
+	DefaultBranch *string `json:"default_branch"`
+}
+
+// The limits are the same as the ones of the repository settings page.
+const (
+	maxRepoNameLength        = 100
+	maxRepoDescriptionLength = 512
+	maxRepoWebsiteLength     = 100
+)
+
+// validate returns the first rule the request breaks, which clients get as a
+// 422 response. The bind middleware does not check pointer fields.
+func (r editRepoRequest) validate() error {
+	if r.Name != nil {
+		switch {
+		case *r.Name == "":
+			return errors.New("name must not be empty")
+		case utf8.RuneCountInString(*r.Name) > maxRepoNameLength:
+			return errors.Newf("name must be at most %d characters long", maxRepoNameLength)
+		case alphaDashDotInvalid.MatchString(*r.Name):
+			return errors.New("name must only contain alphanumeric characters, dashes, underscores and dots")
+		}
+	}
+	if r.Description != nil && utf8.RuneCountInString(*r.Description) > maxRepoDescriptionLength {
+		return errors.Newf("description must be at most %d characters long", maxRepoDescriptionLength)
+	}
+	if r.Website != nil && *r.Website != "" {
+		switch {
+		case utf8.RuneCountInString(*r.Website) > maxRepoWebsiteLength:
+			return errors.Newf("website must be at most %d characters long", maxRepoWebsiteLength)
+		case !urlx.IsHTTP(*r.Website):
+			return errors.New("website must be an HTTP or HTTPS URL")
+		}
+	}
+	if r.DefaultBranch != nil && *r.DefaultBranch == "" {
+		return errors.New("default_branch must not be empty")
+	}
+	return nil
+}
+
+// checkVisibilityChange returns an error when the site does not allow the
+// repository to get the private flag the request asks for. Requests that
+// would be silently adjusted when saving are rejected here instead.
+func checkVisibilityChange(c *apiContext, repo *database.Repository, private bool) error {
+	if repo.IsFork && repo.BaseRepo != nil {
+		switch {
+		// A fork is never more visible than its base repository, whether or not the
+		// site forces private repositories, so saving would make it private again.
+		case !private && repo.BaseRepo.IsPrivate:
+			return errors.New("private must be true because the base repository is private")
+		// A fork keeps the visibility of its base repository, unless the site forces
+		// private repositories, which then lets forks be more private than their base.
+		case !conf.Repository.ForcePrivate && private != repo.BaseRepo.IsPrivate:
+			return errors.New("private cannot differ from the base repository for a fork")
+		}
+	}
+	// Only site admins can make a private repository public when the site forces
+	// private repositories.
+	if conf.Repository.ForcePrivate && repo.IsPrivate && !private && !c.User.IsAdmin {
+		return errors.New("private must be true because the site forces private repositories")
+	}
+	return nil
+}
+
+// editRepo changes the settings of the repository that the request asks for, and
+// responds with the repository. It expects the access of the user to the
+// repository to be set in c.Repo.
+func editRepo(c *apiContext, form editRepoRequest) {
+	owner, repo := parseOwnerAndRepo(c)
+	if c.Written() {
+		return
+	}
+
+	if err := form.validate(); err != nil {
+		c.ErrorStatus(http.StatusUnprocessableEntity, err)
+		return
+	}
+
+	ctx := c.Request().Context()
+	visibilityChanged := false
+	if form.Private != nil {
+		if err := checkVisibilityChange(c, repo, *form.Private); err != nil {
+			c.ErrorStatus(http.StatusUnprocessableEntity, err)
+			return
+		}
+		visibilityChanged = repo.IsPrivate != *form.Private
+	}
+
+	// Check the default branch before renaming, which cannot be taken back as
+	// easily.
+	changeDefaultBranch := form.DefaultBranch != nil && *form.DefaultBranch != repo.DefaultBranch
+	if changeDefaultBranch {
+		// Mirrors have no branch settings, because they follow the default branch of
+		// the repository they mirror.
+		if repo.IsMirror {
+			c.ErrorStatus(http.StatusUnprocessableEntity, errors.New("default_branch cannot be changed for a mirror"))
+			return
+		}
+		gitRepo, err := git.Open(repo.RepoPath())
+		if err != nil {
+			c.Error(err, "open repository")
+			return
+		}
+		if repo.IsEmpty || !gitRepo.HasBranch(ctx, *form.DefaultBranch) {
+			c.ErrorStatus(http.StatusUnprocessableEntity, errors.Newf("default_branch %q does not exist", *form.DefaultBranch))
+			return
+		}
+	}
+
+	oldName := repo.Name
+	renamed := form.Name != nil && repo.LowerName != strings.ToLower(*form.Name)
+	if renamed {
+		if err := database.Handle.Repositories().Rename(ctx, owner, repo.Name, *form.Name); err != nil {
+			if database.IsErrRepoAlreadyExist(err) || database.IsErrNameNotAllowed(err) {
+				c.ErrorStatus(http.StatusUnprocessableEntity, err)
+			} else {
+				c.Error(err, "rename repository")
+			}
+			return
+		}
+	}
+	// The name can change in case only.
+	if form.Name != nil {
+		repo.Name = *form.Name
+	}
+	if form.Description != nil {
+		repo.Description = *form.Description
+	}
+	if form.Website != nil {
+		repo.Website = *form.Website
+	}
+	if form.Private != nil {
+		repo.IsPrivate = *form.Private
+	}
+
+	// The other changes are saved even when pointing HEAD to the branch fails,
+	// so that the database keeps matching the repository on disk.
+	var headErr error
+	if changeDefaultBranch {
+		headErr = pointHEADToBranch(c, repo, *form.DefaultBranch)
+		if headErr == nil {
+			repo.DefaultBranch = *form.DefaultBranch
+		}
+	}
+
+	if err := database.Handle.Repositories().Update(ctx, c.Logger, repo, visibilityChanged); err != nil {
+		c.Error(err, "update repository")
+		return
+	}
+
+	// The repository is renamed and saved at this point, so record the rename even
+	// when pointing HEAD to the branch failed.
+	if renamed {
+		if err := database.Handle.Actions().RenameRepo(ctx, c.User, owner, oldName, repo); err != nil {
+			c.Logger.Error("Failed to create rename action", "repoID", repo.ID, "error", err)
+		}
+	}
+	if headErr != nil {
+		c.Error(headErr, "point HEAD to default branch")
+		return
+	}
+
+	basePerms, err := basePermissions(c, repo)
+	if err != nil {
+		c.Error(err, "get permissions of base repository")
+		return
+	}
+	c.JSONSuccess(toRepository(repo, accessPermission(c, c.Repo.AccessMode), basePerms[repo.ForkID]))
+}
+
+func pointHEADToBranch(c *apiContext, repo *database.Repository, branch string) error {
+	gitRepo, err := git.Open(repo.RepoPath())
+	if err != nil {
+		return errors.Wrap(err, "open repository")
+	}
+	_, err = gitRepo.SymbolicRef(c.Request().Context(), git.SymbolicRefOptions{Ref: git.RefsHeads + branch})
+	return err
 }
 
 func listForks(c *apiContext) {
