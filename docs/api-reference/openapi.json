@@ -491,6 +491,87 @@
           }
         ]
       },
+      "patch": {
+        "operationId": "editRepo",
+        "summary": "Edit a repository",
+        "tags": [
+          "Repositories"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The authenticated user does not have admin access to the repository."
+          },
+          "404": {
+            "description": "Resource not found."
+          },
+          "422": {
+            "description": "Validation error."
+          }
+        },
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Repository owner"
+          },
+          {
+            "name": "repo",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Repository name"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The new name of the repository. Renaming changes its URLs."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "At most 512 characters."
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "An HTTP or HTTPS URL, or an empty string to remove it. At most 100 characters."
+                  },
+                  "private": {
+                    "type": "boolean",
+                    "description": "Whether the repository is private. Forks keep the visibility of their base repository, and only site administrators can make a private repository public when the site forces private repositories."
+                  },
+                  "default_branch": {
+                    "type": "string",
+                    "description": "An existing branch. Not allowed for an empty repository or a mirror."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires admin access to the repository. Only the fields in the request body change."
+      },
       "delete": {
         "operationId": "deleteRepo",
         "summary": "Delete a repository",
@@ -4731,6 +4812,89 @@
           }
         },
         "description": "Requires the authenticated user to be a site administrator."
+      }
+    },
+    "/admin/users/{username}/repos/{reponame}": {
+      "patch": {
+        "operationId": "adminEditRepo",
+        "summary": "Edit a repository of a user",
+        "tags": [
+          "Administration"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repository"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The authenticated user is not a site administrator."
+          },
+          "404": {
+            "description": "Resource not found."
+          },
+          "422": {
+            "description": "Validation error."
+          }
+        },
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Username"
+          },
+          {
+            "name": "reponame",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Repository name"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The new name of the repository. Renaming changes its URLs."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "At most 512 characters."
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "An HTTP or HTTPS URL, or an empty string to remove it. At most 100 characters."
+                  },
+                  "private": {
+                    "type": "boolean",
+                    "description": "Whether the repository is private. Forks keep the visibility of their base repository, and only site administrators can make a private repository public when the site forces private repositories."
+                  },
+                  "default_branch": {
+                    "type": "string",
+                    "description": "An existing branch. Not allowed for an empty repository or a mirror."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Requires the authenticated user to be a site administrator. Only the fields in the request body change."
       }
     },
     "/admin/users/{username}/orgs": {
