@@ -18,49 +18,155 @@ import (
 	"gogs.io/gogs/internal/database"
 )
 
-func TestGitHTTPActionFromPath(t *testing.T) {
+func TestGitHTTPActionFromRoute(t *testing.T) {
 	tests := []struct {
-		name    string
-		urlPath string
-		subpath string
-		owner   string
-		repo    string
-		want    string
+		name  string
+		route string
+		want  string
 	}{
 		{
-			name:    "info refs",
-			urlPath: "/owner/repo/info/refs",
-			owner:   "owner",
-			repo:    "repo",
-			want:    "info/refs",
+			name:  "info refs",
+			route: "/{owner}/{repo}/info/refs",
+			want:  "info/refs",
 		},
 		{
-			name:    "git suffix repo",
-			urlPath: "/owner/repo.git/git-receive-pack",
-			owner:   "owner",
-			repo:    "repo.git",
-			want:    "git-receive-pack",
+			name:  "upload pack",
+			route: "/{owner}/{repo}/git-upload-pack",
+			want:  "git-upload-pack",
 		},
 		{
-			name:    "with subpath",
-			urlPath: "/gogs/owner/repo/info/refs",
-			subpath: "/gogs",
-			owner:   "owner",
-			repo:    "repo",
-			want:    "info/refs",
+			name:  "receive pack",
+			route: "/{owner}/{repo}/git-receive-pack",
+			want:  "git-receive-pack",
 		},
 		{
-			name:    "non git suffix",
-			urlPath: "/owner/repo/src/main.go",
-			owner:   "owner",
-			repo:    "repo",
-			want:    "src/main.go",
+			name:  "not under a repository",
+			route: "/healthcheck",
+			want:  "",
+		},
+		{
+			name:  "not routed",
+			route: "",
+			want:  "",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := gitHTTPActionFromPath(tc.urlPath, tc.subpath, tc.owner, tc.repo)
+			got := gitHTTPActionFromRoute(tc.route)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+type publicRepoStore struct {
+	gitHTTPStore
+}
+
+func (publicRepoStore) GetUserByUsername(_ stdctx.Context, username string) (*database.User, error) {
+	if username == "alice" {
+		return &database.User{ID: 1, Name: "alice"}, nil
+	}
+	return nil, database.ErrUserNotExist{}
+}
+
+func (publicRepoStore) GetRepositoryByName(_ stdctx.Context, _ int64, name string) (*database.Repository, error) {
+	if name == "p" {
+		return &database.Repository{ID: 1, OwnerID: 1, Name: "p"}, nil
+	}
+	return nil, database.ErrRepoNotExist{}
+}
+
+// A public repository is pulled from without credentials, and a push asks for
+// them. However the path of the request is written, the routes of a push must
+// not be served as a pull.
+func TestHTTPContexter_pushAsksForCredentials(t *testing.T) {
+	conf.SetMockAuth(t, conf.AuthOpts{})
+
+	contexter := gitHTTPContexter(logx.NewNoopLogger(), publicRepoStore{})
+	served := func(w http.ResponseWriter) {
+		w.WriteHeader(http.StatusOK)
+	}
+	m := flamego.New()
+	m.Group("/{owner}/{repo}", func() {
+		m.Routes("/info/refs", "GET", contexter, served)
+		m.Routes("/git-upload-pack", "POST", contexter, served)
+		m.Routes("/git-receive-pack", "POST", contexter, served)
+	})
+
+	tests := []struct {
+		name          string
+		method        string
+		target        string
+		expStatusCode int
+	}{
+		{
+			name:          "advertise refs for a pull",
+			method:        "GET",
+			target:        "/alice/p.git/info/refs?service=git-upload-pack",
+			expStatusCode: http.StatusOK,
+		},
+		{
+			name:          "pull",
+			method:        "POST",
+			target:        "/alice/p.git/git-upload-pack",
+			expStatusCode: http.StatusOK,
+		},
+		{
+			name:          "pull with a leading double slash",
+			method:        "POST",
+			target:        "//alice/p.git/git-upload-pack",
+			expStatusCode: http.StatusOK,
+		},
+		{
+			name:          "advertise refs for a push",
+			method:        "GET",
+			target:        "/alice/p.git/info/refs?service=git-receive-pack",
+			expStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:          "advertise refs without a service",
+			method:        "GET",
+			target:        "/alice/p.git/info/refs",
+			expStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:          "push",
+			method:        "POST",
+			target:        "/alice/p.git/git-receive-pack",
+			expStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:          "advertise refs for a push with a leading double slash",
+			method:        "GET",
+			target:        "//alice/p.git/info/refs?service=git-receive-pack",
+			expStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:          "push with a leading double slash",
+			method:        "POST",
+			target:        "//alice/p.git/git-receive-pack",
+			expStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:          "push with the repository name escaped twice",
+			method:        "POST",
+			target:        "/alice/p%252Egit/git-receive-pack",
+			expStatusCode: http.StatusUnauthorized,
+		},
+		{
+			name:          "push with the owner name escaped twice",
+			method:        "POST",
+			target:        "/%2561lice/p.git/git-receive-pack",
+			expStatusCode: http.StatusUnauthorized,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			r := httptest.NewRequest(test.method, test.target, nil)
+			rr := httptest.NewRecorder()
+			m.ServeHTTP(rr, r)
+
+			assert.Equal(t, test.expStatusCode, rr.Result().StatusCode)
 		})
 	}
 }

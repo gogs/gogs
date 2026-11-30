@@ -6,7 +6,6 @@ import (
 	stdctx "context"
 	"fmt"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 
@@ -50,32 +49,48 @@ func askCredentials(c flamego.Context, status int, text string) {
 	writeError(c.ResponseWriter(), status, text)
 }
 
-// gitHTTPAction returns the Git HTTP path suffix after /{owner}/{repo}/.
+// gitHTTPRoutePrefix is the route the Git HTTP routes are mounted under.
+const gitHTTPRoutePrefix = "/{owner}/{repo}/"
+
+// gitHTTPRoute returns the route the request matched, e.g.,
+// "/{owner}/{repo}/git-receive-pack".
+func gitHTTPRoute(c flamego.Context) string {
+	_, route, _ := strings.Cut(c.Request().Pattern, " ")
+	return route
+}
+
+// gitHTTPAction returns what follows /{owner}/{repo}/ in the route the request
+// matched, e.g., "git-receive-pack".
+//
+// 🚨 SECURITY: The action decides whether the request is a pull or a push, and
+// thus the access it needs. It must come from the route rather than the path of
+// the request, because the router also matches paths written differently, e.g.,
+// "//owner/repo/git-receive-pack" or with a part of the owner or repository
+// name escaped twice, which do not start with "/owner/repo/".
 func gitHTTPAction(c flamego.Context) string {
-	return gitHTTPActionFromPath(
-		c.Request().URL.Path,
-		conf.Server.Subpath,
-		c.Param("owner"),
-		c.Param("repo"),
-	)
+	return gitHTTPActionFromRoute(gitHTTPRoute(c))
 }
 
-func gitHTTPActionFromPath(urlPath, subpath, owner, repo string) string {
-	if subpath != "" {
-		urlPath = strings.TrimPrefix(urlPath, subpath)
+func gitHTTPActionFromRoute(route string) string {
+	action, ok := strings.CutPrefix(route, gitHTTPRoutePrefix)
+	if !ok {
+		return ""
 	}
-	prefix := path.Join("/", owner, repo) + "/"
-	if after, ok := strings.CutPrefix(urlPath, prefix); ok {
-		return after
-	}
-	return ""
+	return action
 }
 
+// gitHTTPIsPull returns true if the action only reads from the repository.
+//
+// 🚨 SECURITY: Anything that is not known to be a pull is a push, so that an
+// action this function does not know needs write access.
 func gitHTTPIsPull(c flamego.Context, action string) bool {
-	if action == "info/refs" {
-		return c.Query("service") != "git-receive-pack"
+	switch action {
+	case "info/refs":
+		return c.Query("service") == "git-upload-pack"
+	case "git-upload-pack":
+		return true
 	}
-	return action != "git-receive-pack"
+	return false
 }
 
 func gitHTTPContexter(logger *logx.Logger, store gitHTTPStore) flamego.Handler {
@@ -291,6 +306,12 @@ func serviceRPC(logger *logx.Logger, h serviceHandler, service string) {
 
 	var envs []string
 	if service == "receive-pack" {
+		// 🚨 SECURITY: A push is never anonymous. The access check is done by
+		// gitHTTPContexter, this is a second line of defense.
+		if h.authUser == nil {
+			h.w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		envs = database.ComposeHookEnvs(database.ComposeHookEnvsOptions{
 			AuthUser:  h.authUser,
 			OwnerName: h.ownerName,
@@ -402,8 +423,11 @@ var gitHTTPRoutes = []struct {
 }
 
 func serveGitHTTP(logger *logx.Logger, c *gitHTTPContext) {
+	// 🚨 SECURITY: The handler is chosen by the route the request matched, the
+	// same way gitHTTPContexter decided which access the request needs.
+	matched := gitHTTPRoute(c)
 	for _, route := range gitHTTPRoutes {
-		if !route.re.MatchString(strings.ToLower(c.Request().URL.Path)) {
+		if !route.re.MatchString(matched) {
 			continue
 		}
 
