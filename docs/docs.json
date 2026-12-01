@@ -229,6 +229,144 @@
       }
     ]
   },
+  "redirects": [
+    {
+      "source": "/docs",
+      "destination": "/getting-started/introduction"
+    },
+    {
+      "source": "/docs/intro",
+      "destination": "/getting-started/introduction"
+    },
+    {
+      "source": "/docs/installation",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_binary",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_binary.html",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_source",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_source.html",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_packages",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_packages.html",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_docker",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_from_docker.html",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_gogs_on_windows",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_gogs_on_windows.html",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/configuration_and_run",
+      "destination": "/fine-tuning/configuration-primer"
+    },
+    {
+      "source": "/docs/installation/configuration_and_run.html",
+      "destination": "/fine-tuning/configuration-primer"
+    },
+    {
+      "source": "/docs/advanced/configuration_cheat_sheet",
+      "destination": "/fine-tuning/configuration-primer"
+    },
+    {
+      "source": "/docs/advanced/configuration_cheat_sheet.html",
+      "destination": "/fine-tuning/configuration-primer"
+    },
+    {
+      "source": "/docs/installation/run_as_service",
+      "destination": "/fine-tuning/run-as-service"
+    },
+    {
+      "source": "/docs/installation/run_as_windows_service",
+      "destination": "/fine-tuning/run-as-service"
+    },
+    {
+      "source": "/docs/intro/faqs",
+      "destination": "/asking/faq"
+    },
+    {
+      "source": "/docs/intro/faqs.html",
+      "destination": "/asking/faq"
+    },
+    {
+      "source": "/docs/intro/troubleshooting",
+      "destination": "/asking/troubleshooting"
+    },
+    {
+      "source": "/docs/intro/troubleshooting.html",
+      "destination": "/asking/troubleshooting"
+    },
+    {
+      "source": "/docs/upgrade",
+      "destination": "/asking/release-strategy"
+    },
+    {
+      "source": "/docs/upgrade/upgrade_from_binary",
+      "destination": "/asking/release-strategy"
+    },
+    {
+      "source": "/docs/features/webhook",
+      "destination": "/advancing/webhooks"
+    },
+    {
+      "source": "/docs/features/webhook.html",
+      "destination": "/advancing/webhooks"
+    },
+    {
+      "source": "/docs/features/custom_template",
+      "destination": "/advancing/custom-templates"
+    },
+    {
+      "source": "/docs/advancing/custom-templates",
+      "destination": "/advancing/custom-templates"
+    },
+    {
+      "source": "/docs/features/i18n",
+      "destination": "/advancing/localization"
+    },
+    {
+      "source": "/docs/features/i18n.html",
+      "destination": "/advancing/localization"
+    },
+    {
+      "source": "/docs/features/authentication",
+      "destination": "/advancing/authentication"
+    },
+    {
+      "source": "/docs/features/authentication.html",
+      "destination": "/advancing/authentication"
+    },
+    {
+      "source": "/docs/api",
+      "destination": "/api-reference/introduction"
+    }
+  ],
   "navbar": {
     "links": [
       {
