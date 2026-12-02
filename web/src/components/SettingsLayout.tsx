@@ -3,6 +3,7 @@ import { ChevronDown, type LucideIcon } from "lucide-react";
 import { type MouseEvent, type ReactElement, type ReactNode, useId, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useMenuFocus } from "@/lib/use-menu-focus";
 import { cn } from "@/lib/utils";
 
 // SettingsLayout puts the links between the settings pages of a user, an
@@ -23,11 +24,6 @@ export function SettingsLayout({
   className?: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  // The dropdown stays open after a click on a link that stays in the app.
-  const closeOnLink = (e: MouseEvent) => {
-    if ((e.target as Element).closest("a")) setOpen(false);
-  };
   return (
     <div
       className={cn(
@@ -35,24 +31,7 @@ export function SettingsLayout({
         className,
       )}
     >
-      <nav aria-label={label} className="md:hidden">
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
-            aria-label={`${label}: ${current}`}
-            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-(--color-input) bg-(--color-field) px-3 py-2 text-sm font-semibold outline-none hover:bg-(--color-surface) focus-visible:ring-2 focus-visible:ring-(--color-ring)"
-          >
-            <span className="truncate">{current}</span>
-            <ChevronDown className="size-4 shrink-0 text-(--color-muted-foreground)" aria-hidden />
-          </PopoverTrigger>
-          <PopoverContent
-            align="start"
-            className="flex w-(--radix-popover-trigger-width) flex-col gap-0.5 pl-3"
-            onClick={closeOnLink}
-          >
-            {nav}
-          </PopoverContent>
-        </Popover>
-      </nav>
+      <MobileSettingsNav label={label} current={current} nav={nav} />
       <nav
         aria-label={label}
         className="glass hidden flex-col gap-0.5 self-start pl-2 md:flex glass-ui:border glass-ui:p-2 glass-ui:pl-3"
@@ -61,6 +40,37 @@ export function SettingsLayout({
       </nav>
       <section className="glass min-w-0 glass-ui:border glass-ui:p-4 glass-ui:sm:p-6">{children}</section>
     </div>
+  );
+}
+
+function MobileSettingsNav({ label, current, nav }: { label: string; current: string; nav: ReactNode }) {
+  const menu = useMenuFocus();
+  const [open, setOpen] = useState(false);
+  // The dropdown stays open after a click on a link that stays in the app.
+  const closeOnLink = (e: MouseEvent) => {
+    if ((e.target as Element).closest("a")) setOpen(false);
+  };
+  return (
+    <nav aria-label={label} className="md:hidden">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          {...menu.trigger}
+          aria-label={`${label}: ${current}`}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-(--color-input) bg-(--color-field) px-3 py-2 text-sm font-semibold outline-none hover:bg-(--color-surface) focus-visible:ring-2 focus-visible:ring-(--color-ring)"
+        >
+          <span className="truncate">{current}</span>
+          <ChevronDown className="size-4 shrink-0 text-(--color-muted-foreground)" aria-hidden />
+        </PopoverTrigger>
+        <PopoverContent
+          {...menu.content}
+          align="start"
+          className="flex w-(--radix-popover-trigger-width) flex-col gap-0.5 pl-3"
+          onClick={closeOnLink}
+        >
+          {nav}
+        </PopoverContent>
+      </Popover>
+    </nav>
   );
 }
 
