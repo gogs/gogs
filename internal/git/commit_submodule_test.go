@@ -58,6 +58,22 @@ func TestInferSubmoduleURL(t *testing.T) {
 			expURL: "http://github.com/gogs/docs-api/commit/6b08f76a5313fa3d26859515b30aa17a5faa2807",
 		},
 		{
+			name: "external SSH URL with IPv6 host and port",
+			submodule: &Submodule{
+				URL:    "ssh://git@[2001:db8::11]:2222/team/project.git",
+				Commit: "abc1234",
+			},
+			expURL: "http://[2001:db8::11]/team/project/commit/abc1234",
+		},
+		{
+			name: "external SSH URL with escaped path characters",
+			submodule: &Submodule{
+				URL:    "ssh://git@git.example.net:2200/team/a%23b%3Fc.git",
+				Commit: "def5678",
+			},
+			expURL: "http://git.example.net/team/a%23b%3Fc/commit/def5678",
+		},
+		{
 			name: "relative path",
 			submodule: &Submodule{
 				URL:    "../repo2.git",

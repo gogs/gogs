@@ -151,7 +151,13 @@ func InferSubmoduleURL(baseURL string, mod *Submodule) string {
 	case "http", "https":
 		raw = parsed.String()
 	case "ssh":
-		raw = fmt.Sprintf("http://%s%s", parsed.Hostname(), parsed.Path)
+		webURL := url.URL{
+			Scheme:  "http",
+			Host:    strings.TrimSuffix(parsed.Host, ":"+parsed.Port()),
+			Path:    parsed.Path,
+			RawPath: parsed.RawPath,
+		}
+		raw = webURL.String()
 	default:
 		return raw
 	}
