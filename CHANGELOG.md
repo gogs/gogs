@@ -188,6 +188,7 @@ All notable changes to Gogs are documented in this file.
 - SSH keys of security keys, e.g., `sk-ssh-ed25519@openssh.com` keys of a YubiKey, can be added when `[server] MINIMUM_KEY_SIZE_CHECK` is enabled. They are allowed even where `ED25519` or `ECDSA` under `[ssh.minimum_key_sizes]` is set to `-1`. To keep rejecting them, set `ED25519-SK` and `ECDSA-SK` to `-1` as well. [#8580](https://github.com/gogs/gogs/pull/8580)
 - The API now lists no commits for an empty repository instead of failing. [#8582](https://github.com/gogs/gogs/pull/8582)
 - Changing or resetting the password signs out every other session of the user. [#8579](https://github.com/gogs/gogs/pull/8579)
+- Files that are not valid UTF-8 display using the configured repository charset even when most of their bytes resemble UTF-8. [#2185](https://github.com/gogs/gogs/issues/2185)
 
 ### Removed
 
