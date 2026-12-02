@@ -1,13 +1,8 @@
 package web
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
-	"net/url"
-	"path"
-	"strconv"
-	"strings"
 
 	"github.com/cockroachdb/errors"
 	"github.com/flamego/flamego"
@@ -16,7 +11,6 @@ import (
 	"gogs.io/gogs/internal/conf"
 	"gogs.io/gogs/internal/database"
 	"gogs.io/gogs/internal/git"
-	"gogs.io/gogs/internal/mimex"
 	"gogs.io/gogs/internal/repox"
 )
 
@@ -127,111 +121,6 @@ func getRepoCompareRaw(c flamego.Context, logger *logx.Logger, repoCtx *repoCont
 	if err = gitRepo.RawDiff(c.Request().Context(), after, git.RawDiffNormal, w, opt); err != nil {
 		logger.Error("Failed to get raw diff", "before", before, "after", after, "error", err)
 	}
-}
-
-// resolveRef resolves ref as a commit SHA, then a branch name, then a tag
-// name, in that order. A branch and tag of the same name resolve to the branch.
-func resolveRef(ctx context.Context, gitRepo *git.Repository, ref string) (*git.Commit, error) {
-	commit, err := gitRepo.CatFileCommit(ctx, ref)
-	if err == nil {
-		return commit, nil
-	}
-	if !git.IsErrRevisionNotExist(err) {
-		return nil, errors.Wrap(err, "cat-file commit")
-	}
-	commit, err = gitRepo.BranchCommit(ctx, ref)
-	if err == nil {
-		return commit, nil
-	}
-	if !git.IsErrRevisionNotExist(err) {
-		return nil, errors.Wrap(err, "get branch commit")
-	}
-	commit, err = gitRepo.TagCommit(ctx, ref)
-	if err != nil {
-		return nil, errors.Wrap(err, "get tag commit")
-	}
-	return commit, nil
-}
-
-func getRepoRawFile(logger *logx.Logger, c flamego.Context, repoCtx *repoContext) {
-	w := c.ResponseWriter()
-	if !repoCtx.Viewer.CanRead() {
-		writeErrorResponse(w, http.StatusNotFound, errors.New("repository does not exist"))
-		return
-	}
-
-	owner := repoCtx.Owner
-	repo := repoCtx.Repo
-	rawRef := c.Param("ref")
-	filepath := c.Param("filepath")
-
-	ref, err := url.PathUnescape(rawRef)
-	if err != nil {
-		writeErrorResponse(w, http.StatusNotFound, errors.New("ref does not exist"))
-		return
-	}
-
-	gitRepo, err := git.Open(repox.RepositoryPath(owner.Name, repo.Name))
-	if err != nil {
-		logger.Error("Failed to open repository", "ownerName", owner.Name, "repoName", repo.Name, "error", err)
-		writeErrorResponse(w, http.StatusInternalServerError, errors.Wrap(err, "open repository"))
-		return
-	}
-
-	commit, err := resolveRef(c.Request().Context(), gitRepo, ref)
-	if err != nil {
-		if git.IsErrRevisionNotExist(err) {
-			writeErrorResponse(w, http.StatusNotFound, errors.New("ref does not exist"))
-			return
-		}
-		logger.Error("Failed to resolve ref", "ref", ref, "ownerName", owner.Name, "repoName", repo.Name, "error", err)
-		writeErrorResponse(w, http.StatusInternalServerError, errors.Wrap(err, "resolve ref"))
-		return
-	}
-
-	entry, err := commit.TreeEntry(c.Request().Context(), filepath)
-	if err != nil {
-		if git.IsErrRevisionNotExist(err) {
-			writeErrorResponse(w, http.StatusNotFound, errors.New("file does not exist"))
-			return
-		}
-		logger.Error("Failed to get tree entry", "commitID", commit.ID, "path", filepath, "ownerName", owner.Name, "repoName", repo.Name, "error", err)
-		writeErrorResponse(w, http.StatusInternalServerError, errors.Wrap(err, "get tree entry"))
-		return
-	}
-	// The content of a symlink is its target path, which is served instead of
-	// following the link.
-	if !entry.IsBlob() && !entry.IsExec() && !entry.IsSymlink() {
-		writeErrorResponse(w, http.StatusNotFound, errors.New("file does not exist"))
-		return
-	}
-
-	data, err := entry.Blob().Bytes(c.Request().Context())
-	if err != nil {
-		logger.Error("Failed to read blob", "commitID", commit.ID, "path", filepath, "error", err)
-		writeErrorResponse(w, http.StatusInternalServerError, errors.Wrap(err, "read blob"))
-		return
-	}
-
-	if pathCommit, err := commit.CommitByPath(c.Request().Context(), git.CommitByRevisionOptions{Path: filepath}); err == nil && pathCommit != nil {
-		w.Header().Set("Last-Modified", pathCommit.Committer.When.Format(http.TimeFormat))
-	}
-
-	render, _ := strconv.ParseBool(c.Request().URL.Query().Get("render"))
-	switch {
-	case strings.EqualFold(path.Ext(filepath), ".svg"):
-		// Serve SVG as an image so READMEs can show it, and sandbox it so its
-		// scripts never run when it is opened directly.
-		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-	case !mimex.IsText(data) && !mimex.IsImage(data):
-		w.Header().Set("Content-Disposition", `attachment; filename="`+path.Base(filepath)+`"`)
-		w.Header().Set("Content-Transfer-Encoding", "binary")
-	case mimex.IsText(data) && (!conf.Repository.EnableRawFileRenderMode || !render):
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	}
-
-	_, _ = w.Write(data)
 }
 
 // readableRepo returns the repository in the path when the viewer can read

@@ -52,62 +52,50 @@ func PrepareArchive(ctx stdctx.Context, gitRepo *git.Repository, repoName, uri s
 		}
 	}
 
-	// Get corresponding commit.
-	var (
-		commit *git.Commit
-		err    error
-	)
-	if gitRepo.HasBranch(ctx, refName) {
-		commit, err = gitRepo.BranchCommit(ctx, refName)
-		if err != nil {
-			return "", "", errors.Wrap(err, "get branch commit")
-		}
-	} else if gitRepo.HasTag(ctx, refName) {
-		commit, err = gitRepo.TagCommit(ctx, refName)
-		if err != nil {
-			return "", "", errors.Wrap(err, "get tag commit")
-		}
-	} else if len(refName) >= 7 && len(refName) <= 64 {
-		commit, err = gitRepo.CatFileCommit(ctx, refName)
-		if err != nil {
-			return "", "", archiveNotExistError{errors.Wrapf(err, "get commit %q", refName)}
-		}
-	} else {
-		return "", "", archiveNotExistError{errors.Newf("unknown reference %q", refName)}
+	commit, displayRef, err := archiveCommit(ctx, gitRepo, refName)
+	if err != nil {
+		return "", "", err
 	}
 
 	archivePath = path.Join(archivePath, git.ShortID(commit.ID.String())+ext)
 	if !osx.IsFile(archivePath) {
-		// Generate into a temporary file and rename it into place, so an interrupted
-		// or concurrent generation never leaves a partial archive at the path that
-		// gets served for all later requests. Leftovers are removed on startup along
-		// with the rest of the temporary data.
-		tmpDir := filepath.Join(conf.Server.AppDataPath, "tmp", "archives")
-		if err := os.MkdirAll(tmpDir, os.ModePerm); err != nil {
-			return "", "", errors.Wrap(err, "create temporary archive directory")
-		}
-		tmpFile, err := os.CreateTemp(tmpDir, "archive-*"+ext)
-		if err != nil {
-			return "", "", errors.Wrap(err, "create temporary archive file")
-		}
-		tmpPath := tmpFile.Name()
-		_ = tmpFile.Close()
-		defer func() { _ = os.Remove(tmpPath) }()
-
-		// os.CreateTemp creates the file with 0600, keep the permissions Git would
-		// give a newly created archive.
-		if err = os.Chmod(tmpPath, 0o644); err != nil {
-			return "", "", errors.Wrap(err, "set temporary archive file permissions")
-		}
-
-		if err = commit.Archive(ctx, archiveFormat, tmpPath); err != nil {
-			return "", "", errors.Wrap(err, "create archive")
-		}
-		if err = os.Rename(tmpPath, archivePath); err != nil {
-			return "", "", errors.Wrap(err, "move archive into place")
+		if err := writeArchive(ctx, commit, archiveFormat, ext, archivePath); err != nil {
+			return "", "", err
 		}
 	}
-	return archivePath, repoName + "-" + refName + ext, nil
+	return archivePath, repoName + "-" + displayRef + ext, nil
+}
+
+func writeArchive(ctx stdctx.Context, commit *git.Commit, format git.ArchiveFormat, ext, archivePath string) error {
+	// Generate into a temporary file and rename it into place, so an interrupted
+	// or concurrent generation never leaves a partial archive at the path that
+	// gets served for all later requests. Leftovers are removed on startup along
+	// with the rest of the temporary data.
+	tmpDir := filepath.Join(conf.Server.AppDataPath, "tmp", "archives")
+	if err := os.MkdirAll(tmpDir, os.ModePerm); err != nil {
+		return errors.Wrap(err, "create temporary archive directory")
+	}
+	tmpFile, err := os.CreateTemp(tmpDir, "archive-*"+ext)
+	if err != nil {
+		return errors.Wrap(err, "create temporary archive file")
+	}
+	tmpPath := tmpFile.Name()
+	_ = tmpFile.Close()
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	// os.CreateTemp creates the file with 0600, keep the permissions Git would
+	// give a newly created archive.
+	if err = os.Chmod(tmpPath, 0o644); err != nil {
+		return errors.Wrap(err, "set temporary archive file permissions")
+	}
+
+	if err = commit.Archive(ctx, format, tmpPath); err != nil {
+		return errors.Wrap(err, "create archive")
+	}
+	if err = os.Rename(tmpPath, archivePath); err != nil {
+		return errors.Wrap(err, "move archive into place")
+	}
+	return nil
 }
 
 // ServeArchive serves the archive file at the path as a download with the name.
