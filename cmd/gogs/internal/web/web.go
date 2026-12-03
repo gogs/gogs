@@ -149,7 +149,6 @@ func Run(ctx gocontext.Context, logger *logx.Logger, configPath string, portOver
 		}
 		server.TLSConfig = &tls.Config{
 			MinVersion:               uint16(tlsMinVersion),
-			CurvePreferences:         []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521},
 			PreferServerCipherSuites: true,
 			CipherSuites: []uint16{
 				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
