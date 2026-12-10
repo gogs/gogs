@@ -134,6 +134,7 @@ func InferSubmoduleURL(baseURL string, mod *Submodule) string {
 	}
 
 	parsed, err := url.Parse(raw)
+	isSSH := err == nil && parsed.Scheme == "ssh"
 	if err != nil {
 		// Try parsing as SCP syntax.
 		match := scpSyntax.FindAllStringSubmatch(raw, -1)
@@ -144,6 +145,20 @@ func InferSubmoduleURL(baseURL string, mod *Submodule) string {
 			Scheme: "http",
 			Host:   match[0][2],
 			Path:   match[0][3],
+		}
+		isSSH = true
+	}
+
+	if isSSH {
+		base, err := url.Parse(baseURL)
+		if err == nil && (base.Scheme == "http" || base.Scheme == "https") &&
+			strings.EqualFold(base.Hostname(), parsed.Hostname()) {
+			// A repository URL ends in owner/repository. Preserve any instance
+			// prefix and web port rather than using the SSH transport address.
+			base.RawQuery = ""
+			base.Fragment = ""
+			base.User = nil
+			return base.JoinPath("..", "..", strings.TrimPrefix(parsed.EscapedPath(), "/"), "commit", mod.Commit).String()
 		}
 	}
 
