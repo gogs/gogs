@@ -327,7 +327,7 @@ func getRepoSrc(c flamego.Context, logger *logx.Logger, repoCtx *repoContext) (s
 		switch {
 		case info.Submodule != nil:
 			item.Type = "submodule"
-			item.SubmoduleURL = git.InferSubmoduleURL(repo.Link(), info.Submodule)
+			item.SubmoduleURL = git.InferSubmoduleURL(repox.HTMLURL(repo.MustOwner().Name, repo.Name), info.Submodule)
 			item.SubmoduleCommit = info.Submodule.Commit
 		case info.Entry.IsTree():
 			item.Type = "dir"
