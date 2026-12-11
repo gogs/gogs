@@ -256,6 +256,13 @@ func markdownRenderOptions(body []byte, urlPrefix string, hardWraps, file bool) 
 	opts.Emoji = emoji
 	if file {
 		opts.FrontMatter = true
+		opts.ResolveLink = func(dest []byte) []byte {
+			link := strings.TrimPrefix(string(dest), "./")
+			if strings.HasPrefix(link, "wiki/") {
+				return []byte(cutoutVerbosePrefix(urlPrefix) + "/" + link)
+			}
+			return nil
+		}
 	}
 	if sanitizer.ready.Load() {
 		opts.Sanitizer = sanitizer.markdown

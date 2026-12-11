@@ -31,6 +31,34 @@ func TestIsMarkdownFile(t *testing.T) {
 	}
 }
 
+func TestMarkdownFileWikiLinks(t *testing.T) {
+	oldDepth := conf.Server.SubpathDepth
+	t.Cleanup(func() { conf.Server.SubpathDepth = oldDepth })
+	tests := []struct {
+		name, prefix, source, want string
+		depth                      int
+	}{
+		{"repository wiki", "/owner/repo/src/main", "[Home](wiki/Home)", `href="/owner/repo/wiki/Home"`, 0},
+		{"nested file", "/owner/repo/src/feature/docs", "[Home](./wiki/Home)", `href="/owner/repo/wiki/Home"`, 0},
+		{"instance prefix", "/code/owner/repo/src/main/docs", "[Home](wiki/Home)", `href="/code/owner/repo/wiki/Home"`, 1},
+		{"escaped page and fragment", "/owner/repo/src/main", "[Page](wiki/My%20Page#section)", `href="/owner/repo/wiki/My%20Page#section"`, 0},
+		{"wiki context", "/owner/repo/wiki", "[Home](wiki/Home)", `href="/owner/repo/wiki/Home"`, 0},
+		{"reference link", "/owner/repo/src/main", "[Home][page]\n\n[page]: wiki/Home", `href="/owner/repo/wiki/Home"`, 0},
+		{"query escaping", "/owner/repo/src/main", "[Home](wiki/Home?a=1&b=2)", `href="/owner/repo/wiki/Home?a=1&amp;b=2"`, 0},
+		{"leading slash keeps existing resolution", "/owner/repo/src/main", "[Home](/other/wiki/Home)", `href="/owner/repo/src/main/other/wiki/Home"`, 0},
+		{"ordinary file", "/owner/repo/src/main", "[File](docs/file.md)", `href="/owner/repo/src/main/docs/file.md"`, 0},
+		{"image remains source relative", "/owner/repo/src/main", "![Image](wiki/image.png)", `src="/owner/repo/raw/main/wiki/image.png"`, 0},
+		{"external link unchanged", "/owner/repo/src/main", "[External](https://other.example/wiki/Home)", `href="https://other.example/wiki/Home"`, 0},
+		{"inline code unchanged", "/owner/repo/src/main", "`[Home](wiki/Home)`", `<code>[Home](wiki/Home)</code>`, 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			conf.Server.SubpathDepth = test.depth
+			assert.Contains(t, string(MarkdownFile(test.source, test.prefix, nil)), test.want)
+		})
+	}
+}
+
 func TestMarkdown(t *testing.T) {
 	// TODO: Refactor to accept URL
 	conf.Server.ExternalURL = "http://localhost:3000/"
