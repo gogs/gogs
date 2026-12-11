@@ -66,6 +66,9 @@ type Options struct {
 	LinkBase      string
 	// IsLink reports whether a link destination is absolute.
 	IsLink func(dest []byte) bool
+	// ResolveLink optionally resolves a link destination before relative-link
+	// processing. A nil result keeps the default behavior. Images are unaffected.
+	ResolveLink func(dest []byte) []byte
 	// TextAutoLinksInRawAnchors renders autolinks inside raw HTML anchors,
 	// e.g., "<a href="x">http://example.com</a>", as text.
 	TextAutoLinksInRawAnchors bool

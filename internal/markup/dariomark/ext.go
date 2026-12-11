@@ -442,6 +442,12 @@ func (p *parser) walkLinks(n *node, inRawAnchor *bool) {
 	for c := n.first; c != nil; {
 		switch c.kind {
 		case kindLink:
+			if p.opts.ResolveLink != nil {
+				if dest := p.opts.ResolveLink(c.ext.rawDest); dest != nil {
+					c.ext.dest = p.unescapeDest(p.store(dest))
+					break
+				}
+			}
 			if p.opts.RelativeLinks {
 				// Relative destinations are joined before escapes and entities
 				// are resolved.
