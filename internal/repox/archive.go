@@ -10,7 +10,6 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"gogs.io/gogs/internal/conf"
 	"gogs.io/gogs/internal/git"
 	"gogs.io/gogs/internal/osx"
 )
@@ -78,15 +77,9 @@ func PrepareArchive(ctx stdctx.Context, gitRepo *git.Repository, repoName, uri s
 
 	archivePath = path.Join(archivePath, git.ShortID(commit.ID.String())+ext)
 	if !osx.IsFile(archivePath) {
-		// Generate into a temporary file and rename it into place, so an interrupted
-		// or concurrent generation never leaves a partial archive at the path that
-		// gets served for all later requests. Leftovers are removed on startup along
-		// with the rest of the temporary data.
-		tmpDir := filepath.Join(conf.Server.AppDataPath, "tmp", "archives")
-		if err := os.MkdirAll(tmpDir, os.ModePerm); err != nil {
-			return "", "", errors.Wrap(err, "create temporary archive directory")
-		}
-		tmpFile, err := os.CreateTemp(tmpDir, "archive-*"+ext)
+		// Generate next to the destination so the archive can be renamed even
+		// when repositories and application data are on different filesystems.
+		tmpFile, err := os.CreateTemp(filepath.Dir(archivePath), "archive-*"+ext)
 		if err != nil {
 			return "", "", errors.Wrap(err, "create temporary archive file")
 		}
