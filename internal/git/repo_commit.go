@@ -358,7 +358,9 @@ func (r *Repository) DiffNameOnly(ctx context.Context, base, head string, opts .
 		opt = opts[0]
 	}
 
-	args := []string{"diff", "--name-only", "--end-of-options"}
+	// Use NUL-terminated output so that file names are printed verbatim rather
+	// than quoted.
+	args := []string{"diff", "--name-only", "-z", "--end-of-options"}
 	if opt.NeedsMergeBase {
 		args = append(args, base+"..."+head)
 	} else {
@@ -371,7 +373,7 @@ func (r *Repository) DiffNameOnly(ctx context.Context, base, head string, opts .
 		return nil, err
 	}
 
-	lines := bytes.Split(stdout, []byte("\n"))
+	lines := bytes.Split(stdout, []byte{0})
 	names := make([]string, 0, len(lines)-1)
 	for i := range lines {
 		if len(lines[i]) == 0 {

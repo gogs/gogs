@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -199,6 +200,23 @@ func TestRepository_DiffNameOnly(t *testing.T) {
 			assert.Equal(t, test.expFiles, files)
 		})
 	}
+
+	t.Run("names that Git quotes", func(t *testing.T) {
+		r := setupBareRepoWithAlternates(t)
+		blobID, err := execInput(ctx, r.Path(), []string{"hash-object", "-w", "--stdin"}, nil, strings.NewReader("hello\n"))
+		require.NoError(t, err)
+		// The tree is written directly because Windows does not allow such a name
+		// in a working tree.
+		entries := "100644 blob " + strings.TrimSpace(string(blobID)) + "\t" + `say "hi".txt` + "\x00"
+		treeID, err := execInput(ctx, r.Path(), []string{"mktree", "-z"}, nil, strings.NewReader(entries))
+		require.NoError(t, err)
+		objectFormat, err := r.ObjectFormat(ctx)
+		require.NoError(t, err)
+
+		files, err := r.DiffNameOnly(ctx, objectFormat.EmptyTreeID(), strings.TrimSpace(string(treeID)))
+		require.NoError(t, err)
+		assert.Equal(t, []string{`say "hi".txt`}, files)
+	})
 }
 
 func TestRepository_RevListCount(t *testing.T) {

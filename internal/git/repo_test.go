@@ -162,6 +162,43 @@ func TestRepository_ApplyCheck(t *testing.T) {
 	assert.NoError(t, r.ApplyCheck(ctx, patchPath, ApplyCheckOptions{IgnoreWhitespace: true}))
 }
 
+func TestRepository_ShowNameStatus(t *testing.T) {
+	ctx := context.Background()
+	r := setupBareRepoWithAlternates(t)
+
+	addID := commitFiles(t, r, "names", map[string]string{
+		"space filename.txt": "hello\n",
+		"docs/read me.md":    "Read me first.\n",
+	})
+	status, err := r.ShowNameStatus(ctx, addID)
+	require.NoError(t, err)
+	assert.Equal(t, &NameStatus{Added: []string{"docs/read me.md", "space filename.txt"}}, status)
+
+	require.NoError(t, r.ReadTree(ctx, addID))
+	require.NoError(t, r.RemoveFromIndex(ctx, "docs/read me.md"))
+	require.NoError(t, r.AddToIndex(ctx,
+		IndexFile{Path: "docs/README.md", Content: strings.NewReader("Read me first.\n")},
+		IndexFile{Path: "space filename.txt", Content: strings.NewReader("hello, world\n")},
+	))
+	tree, err := r.WriteTree(ctx)
+	require.NoError(t, err)
+	sig := &Signature{Name: "alice", Email: "alice@example.com"}
+	renameID, err := r.CommitTree(ctx, tree, "Rename docs/read me.md\n", CommitTreeOptions{
+		Parents:   []string{addID},
+		Author:    sig,
+		Committer: sig,
+	})
+	require.NoError(t, err)
+
+	status, err = r.ShowNameStatus(ctx, renameID)
+	require.NoError(t, err)
+	assert.Equal(t, &NameStatus{
+		Added:    []string{"docs/README.md"},
+		Removed:  []string{"docs/read me.md"},
+		Modified: []string{"space filename.txt"},
+	}, status)
+}
+
 func TestRepository_RevParse(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
