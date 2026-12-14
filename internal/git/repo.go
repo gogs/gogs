@@ -1,10 +1,8 @@
 package git
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -278,38 +276,32 @@ func (r *Repository) ShowNameStatus(ctx context.Context, rev string) (_ *NameSta
 	ctx, span := tracer.Start(ctx, "git.Repository.ShowNameStatus", trace.WithAttributes(attribute.String("git.dir", r.path), attribute.String("git.revision", rev)))
 	defer func() { endSpan(span, err) }()
 
-	fileStatus := &NameStatus{}
-	stdout, w := io.Pipe()
-	done := make(chan struct{})
-	go func() {
-		scanner := bufio.NewScanner(stdout)
-		for scanner.Scan() {
-			fields := strings.Fields(scanner.Text())
-			if len(fields) < 2 {
-				continue
-			}
-
-			switch fields[0][0] {
-			case 'A':
-				fileStatus.Added = append(fileStatus.Added, fields[1])
-			case 'D':
-				fileStatus.Removed = append(fileStatus.Removed, fields[1])
-			case 'M':
-				fileStatus.Modified = append(fileStatus.Modified, fields[1])
-			}
-		}
-		done <- struct{}{}
-	}()
-
-	args := []string{"show", "--name-status", "--pretty=format:''", "--end-of-options", rev}
-
-	err = pipe(ctx, r.path, args, w)
-	_ = w.Close() // Close writer to exit parsing goroutine.
+	// Use NUL-terminated output so that file names are printed verbatim rather
+	// than quoted, and keep renames out so that each entry has a single path: a
+	// renamed file is removed at its old path and added at its new one.
+	args := []string{"show", "--name-status", "-z", "--no-renames", "--pretty=format:", "--end-of-options", rev}
+	stdout, err := exec(ctx, r.path, args, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	<-done
+	fileStatus := &NameStatus{}
+	fields := bytes.Split(stdout, []byte{0})
+	for i := 0; i+1 < len(fields); i += 2 {
+		status, name := fields[i], string(fields[i+1])
+		if len(status) == 0 {
+			continue
+		}
+
+		switch status[0] {
+		case 'A':
+			fileStatus.Added = append(fileStatus.Added, name)
+		case 'D':
+			fileStatus.Removed = append(fileStatus.Removed, name)
+		case 'M':
+			fileStatus.Modified = append(fileStatus.Modified, name)
+		}
+	}
 	return fileStatus, nil
 }
 
