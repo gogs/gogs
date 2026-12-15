@@ -275,11 +275,19 @@
       "destination": "/getting-started/installation"
     },
     {
+      "source": "/docs/installation/install_with_docker",
+      "destination": "/getting-started/installation"
+    },
+    {
       "source": "/docs/installation/install_gogs_on_windows",
       "destination": "/getting-started/installation"
     },
     {
       "source": "/docs/installation/install_gogs_on_windows.html",
+      "destination": "/getting-started/installation"
+    },
+    {
+      "source": "/docs/installation/install_gogs_on_ubuntu",
       "destination": "/getting-started/installation"
     },
     {
@@ -291,11 +299,19 @@
       "destination": "/fine-tuning/configuration-primer"
     },
     {
+      "source": "/docs/installation/configuration",
+      "destination": "/fine-tuning/configuration-primer"
+    },
+    {
       "source": "/docs/advanced/configuration_cheat_sheet",
       "destination": "/fine-tuning/configuration-primer"
     },
     {
       "source": "/docs/advanced/configuration_cheat_sheet.html",
+      "destination": "/fine-tuning/configuration-primer"
+    },
+    {
+      "source": "/docs/advanced/configuration",
       "destination": "/fine-tuning/configuration-primer"
     },
     {
