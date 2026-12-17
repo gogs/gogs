@@ -36,6 +36,7 @@ All notable changes to Gogs are documented in this file.
 
 ### Changed
 
+- Repeated use of an access token in the same second causes fewer database writes.
 - Mentioning an organization in an issue or comment only links to it. It no longer marks the organization or its members as mentioned, or sends email to the organization. [#8528](https://github.com/gogs/gogs/pull/8528)
 - GIF images can be uploaded as attachments to issues, pull requests and comments by default. [#8713](https://github.com/gogs/gogs/pull/8713)
 - Files and diffs that are not UTF-8 are shown in their encoding more often, including short texts such as a one-line commit message in GBK. [#8696](https://github.com/gogs/gogs/pull/8696)

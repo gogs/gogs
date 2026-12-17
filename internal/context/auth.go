@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/flamego/session"
@@ -69,6 +70,14 @@ func PasswordFingerprint(u *database.User) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+func touchAccessToken(ctx context.Context, store AuthStore, token *database.AccessToken, now int64) error {
+	// Even an UPDATE that matches no rows can take a write lock in SQLite.
+	if token.UpdatedUnix >= now {
+		return nil
+	}
+	return store.TouchAccessTokenByID(ctx, token.ID)
+}
+
 // authenticatedUserID returns the ID of the authenticated user, along with the
 // ID of the access token it authenticated with, which is 0 when the user does
 // not use token authentication.
@@ -91,7 +100,7 @@ func authenticatedUserID(logger *logx.Logger, store AuthStore, r *http.Request, 
 				}
 				return 0, 0
 			}
-			if err = store.TouchAccessTokenByID(r.Context(), t.ID); err != nil {
+			if err = touchAccessToken(r.Context(), store, t, time.Now().Unix()); err != nil {
 				logger.Error("Failed to touch access token", "tokenID", t.ID, "error", err)
 			}
 			return t.UserID, t.ID
@@ -284,7 +293,7 @@ func AuthenticateByToken(ctx context.Context, logger *logx.Logger, store AuthSto
 	if err != nil {
 		return nil, errors.Wrap(err, "get access token by SHA1")
 	}
-	if err = store.TouchAccessTokenByID(ctx, t.ID); err != nil {
+	if err = touchAccessToken(ctx, store, t, time.Now().Unix()); err != nil {
 		// NOTE: There is no need to fail the auth flow if we can't touch the token.
 		logger.Error("Failed to touch access token", "tokenID", t.ID, "error", err)
 	}
