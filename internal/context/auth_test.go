@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flamego/flamego"
 	"github.com/flamego/session"
@@ -98,6 +99,66 @@ func TestAuthenticatedUserIDAccessToken(t *testing.T) {
 			assert.Equal(t, tc.wantTokenID, gotTokenID)
 		})
 	}
+}
+
+type tokenTouchStore struct {
+	tokenAuthStore
+	touched []int64
+}
+
+func (s *tokenTouchStore) TouchAccessTokenByID(_ context.Context, id int64) error {
+	s.touched = append(s.touched, id)
+	return context.Canceled
+}
+
+func (*tokenTouchStore) GetUserByID(_ context.Context, id int64) (*database.User, error) {
+	return &database.User{ID: id, IsActive: true}, nil
+}
+
+func TestTouchAccessToken(t *testing.T) {
+	ctx := context.Background()
+	store := &tokenTouchStore{}
+	token := &database.AccessToken{ID: 3, UpdatedUnix: 100}
+
+	require.NoError(t, touchAccessToken(ctx, store, token, 100))
+	require.NoError(t, touchAccessToken(ctx, store, token, 99))
+	assert.Empty(t, store.touched)
+	require.ErrorIs(t, touchAccessToken(ctx, store, token, 101), context.Canceled)
+	assert.Equal(t, []int64{3}, store.touched)
+}
+
+func TestAccessTokenLastUse(t *testing.T) {
+	logger := logx.NewNoopLogger()
+	token := &database.AccessToken{ID: 3, UserID: 7, Sha1: "test"}
+	store := &tokenTouchStore{tokenAuthStore: tokenAuthStore{token: token}}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/user", nil)
+	req.Header.Set("Authorization", "token "+token.Sha1)
+	authenticate := func() {
+		t.Helper()
+		uid, tokenID := authenticatedUserID(logger, store, req, nil)
+		assert.Equal(t, token.UserID, uid)
+		assert.Equal(t, token.ID, tokenID)
+
+		user, err := AuthenticateByToken(req.Context(), logger, store, token.Sha1)
+		require.NoError(t, err)
+		assert.Equal(t, token.UserID, user.ID)
+	}
+
+	token.UpdatedUnix = time.Now().Add(time.Hour).Unix()
+	authenticate()
+	assert.Empty(t, store.touched)
+
+	token.UpdatedUnix = 0
+	authenticate()
+	require.Equal(t, []int64{3, 3}, store.touched)
+
+	store.token = &database.AccessToken{}
+	uid, tokenID := authenticatedUserID(logger, store, req, nil)
+	assert.Zero(t, uid)
+	assert.Zero(t, tokenID)
+	_, err := AuthenticateByToken(req.Context(), logger, store, token.Sha1)
+	assert.True(t, database.IsErrAccessTokenNotExist(err))
+	assert.Len(t, store.touched, 2)
 }
 
 type basicAuthStore struct {

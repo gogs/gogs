@@ -205,4 +205,19 @@ func accessTokensTouch(t *testing.T, ctx context.Context, s *AccessTokensStore) 
 	token, err = s.GetBySHA1(ctx, token.Sha1)
 	require.NoError(t, err)
 	assert.Equal(t, s.db.NowFunc().Format(time.RFC3339), token.Updated.UTC().Format(time.RFC3339))
+
+	// A touch started earlier can finish after a newer one.
+	earlier := token.Updated.Add(-time.Second)
+	delayed := newAccessTokensStore(s.db.Session(&gorm.Session{
+		NowFunc: func() time.Time { return earlier },
+	}))
+	require.NoError(t, delayed.Touch(ctx, token.ID))
+	var got AccessToken
+	require.NoError(t, s.db.First(&got, token.ID).Error)
+	assert.Equal(t, token.UpdatedUnix, got.UpdatedUnix)
+
+	require.NoError(t, s.db.Model(token).UpdateColumn("updated_unix", nil).Error)
+	require.NoError(t, delayed.Touch(ctx, token.ID))
+	require.NoError(t, s.db.First(&got, token.ID).Error)
+	assert.Equal(t, earlier.Unix(), got.UpdatedUnix)
 }

@@ -151,11 +151,12 @@ func (s *AccessTokensStore) List(ctx context.Context, userID int64) ([]*AccessTo
 	return tokens, s.db.WithContext(ctx).Where("uid = ?", userID).Order("id ASC").Find(&tokens).Error
 }
 
-// Touch updates the updated time of the given access token to the current time.
+// Touch records the current time if it is later than the token's last use.
 func (s *AccessTokensStore) Touch(ctx context.Context, id int64) error {
+	now := s.db.NowFunc().Unix()
 	return s.db.WithContext(ctx).
 		Model(new(AccessToken)).
-		Where("id = ?", id).
-		UpdateColumn("updated_unix", s.db.NowFunc().Unix()).
+		Where("id = ? AND (updated_unix IS NULL OR updated_unix < ?)", id, now).
+		UpdateColumn("updated_unix", now).
 		Error
 }
