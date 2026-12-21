@@ -359,14 +359,14 @@ func actionsListByOrganization(t *testing.T, ctx context.Context, s *ActionsStor
 			orgID:   1,
 			actorID: 1,
 			afterID: 0,
-			want:    `SELECT * FROM "action" WHERE user_id = 1 AND (true OR id < 0) AND repo_id IN (SELECT repository.id FROM "repository" JOIN team_repo ON repository.id = team_repo.repo_id WHERE team_repo.team_id IN (SELECT team_id FROM "team_user" WHERE team_user.org_id = 1 AND uid = 1) OR (repository.is_private = false AND repository.is_unlisted = false)) ORDER BY id DESC LIMIT 20`,
+			want:    `SELECT * FROM "action" WHERE user_id = act_user_id AND (true OR id < 0) AND repo_id IN (SELECT repository.id FROM "repository" JOIN team_repo ON repository.id = team_repo.repo_id WHERE repository.owner_id = 1 AND (team_repo.team_id IN (SELECT team_id FROM "team_user" WHERE team_user.org_id = 1 AND uid = 1) OR (repository.is_private = false AND repository.is_unlisted = false))) ORDER BY id DESC LIMIT 20`,
 		},
 		{
 			name:    "has afterID",
 			orgID:   1,
 			actorID: 1,
 			afterID: 5,
-			want:    `SELECT * FROM "action" WHERE user_id = 1 AND (false OR id < 5) AND repo_id IN (SELECT repository.id FROM "repository" JOIN team_repo ON repository.id = team_repo.repo_id WHERE team_repo.team_id IN (SELECT team_id FROM "team_user" WHERE team_user.org_id = 1 AND uid = 1) OR (repository.is_private = false AND repository.is_unlisted = false)) ORDER BY id DESC LIMIT 20`,
+			want:    `SELECT * FROM "action" WHERE user_id = act_user_id AND (false OR id < 5) AND repo_id IN (SELECT repository.id FROM "repository" JOIN team_repo ON repository.id = team_repo.repo_id WHERE repository.owner_id = 1 AND (team_repo.team_id IN (SELECT team_id FROM "team_user" WHERE team_user.org_id = 1 AND uid = 1) OR (repository.is_private = false AND repository.is_unlisted = false))) ORDER BY id DESC LIMIT 20`,
 		},
 	}
 	for _, test := range tests {

@@ -40,22 +40,27 @@ func (s *ActionsStore) listByOrganization(ctx context.Context, orgID, actorID, a
 
 		SELECT * FROM "action"
 		WHERE
-			user_id = @userID
+			user_id = act_user_id
 		AND (@skipAfter OR id < @afterID)
 		AND repo_id IN (
 			SELECT repository.id FROM "repository"
 			JOIN team_repo ON repository.id = team_repo.repo_id
-			WHERE team_repo.team_id IN (
+			WHERE repository.owner_id = @orgID
+			AND (team_repo.team_id IN (
 					SELECT team_id FROM "team_user"
 					WHERE
 						team_user.org_id = @orgID AND uid = @actorID)
-					OR  (repository.is_private = FALSE AND repository.is_unlisted = FALSE)
+					OR  (repository.is_private = FALSE AND repository.is_unlisted = FALSE))
 			)
 		ORDER BY id DESC
 		LIMIT @limit
 	*/
 	return s.db.WithContext(ctx).
-		Where("user_id = ?", orgID).
+		// Keep only the doer's copy of each action. `notifyWatchers` writes one
+		// row for the doer (user_id = act_user_id) plus one per watcher; the
+		// organization view is scoped by repository ownership below, not by the
+		// action receiver (user_id).
+		Where("user_id = act_user_id").
 		Where(s.db.
 			// Does not apply when afterID is not given.
 			Where("?", afterID <= 0).
@@ -65,12 +70,15 @@ func (s *ActionsStore) listByOrganization(ctx context.Context, orgID, actorID, a
 			Select("repository.id").
 			Table("repository").
 			Joins("JOIN team_repo ON repository.id = team_repo.repo_id").
-			Where("team_repo.team_id IN (?)", s.db.
-				Select("team_id").
-				Table("team_user").
-				Where("team_user.org_id = ? AND uid = ?", orgID, actorID),
-			).
-			Or("repository.is_private = ? AND repository.is_unlisted = ?", false, false),
+			Where("repository.owner_id = ?", orgID).
+			Where(s.db.
+				Where("team_repo.team_id IN (?)", s.db.
+					Select("team_id").
+					Table("team_user").
+					Where("team_user.org_id = ? AND uid = ?", orgID, actorID),
+				).
+				Or("repository.is_private = ? AND repository.is_unlisted = ?", false, false),
+			),
 		).
 		Limit(conf.UI.User.NewsFeedPagingNum).
 		Order("id DESC")
