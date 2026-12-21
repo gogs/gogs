@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { DashboardContextData } from "@/lib/queries/user";
+import { useMenuFocus } from "@/lib/use-menu-focus";
 import { useUserInfo } from "@/lib/use-user-info";
 import { cn } from "@/lib/utils";
 
@@ -34,12 +35,16 @@ export function ContextSwitcher({ data, page }: { data: DashboardContextData; pa
   const { t } = useTranslation();
   const user = useUserInfo();
   const [open, setOpen] = useState(false);
+  const menu = useMenuFocus();
   if (!user) return null;
 
   const close = () => setOpen(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="glass-control flex w-full cursor-pointer items-center gap-2 rounded-md border border-(--color-border) px-2 py-1.5 text-sm hover:bg-(--color-surface)">
+      <PopoverTrigger
+        {...menu.trigger}
+        className="glass-control flex w-full cursor-pointer items-center gap-2 rounded-md border border-(--color-border) px-2 py-1.5 text-sm hover:bg-(--color-surface)"
+      >
         <img
           src={data.avatarURL}
           alt=""
@@ -50,6 +55,7 @@ export function ContextSwitcher({ data, page }: { data: DashboardContextData; pa
         <ChevronDown className="size-4 shrink-0 text-(--color-muted-foreground)" aria-hidden />
       </PopoverTrigger>
       <PopoverContent
+        {...menu.content}
         align="start"
         collisionPadding={16}
         className="flex max-h-(--radix-popover-content-available-height) flex-col w-(--radix-popover-trigger-width) min-w-56 p-1"
