@@ -71,6 +71,7 @@ All notable changes to Gogs are documented in this file.
 
 ### Fixed
 
+- The dashboard context switcher now announces its name to screen readers and keeps keyboard focus in the menu when pressing Shift+Tab from the start. [#3340](https://github.com/gogs/gogs/issues/3340)
 - Saving mirror settings with an invalid address no longer saves the new sync interval and pruning setting. [#8718](https://github.com/gogs/gogs/pull/8718)
 - Listing the teams of an organization through the API returns 404 to users who are not members. Members who are not owners only see their own teams, as in the web interface. [#8697](https://github.com/gogs/gogs/pull/8697)
 - Getting or editing an organization, and listing or creating its teams through the API, return 404 for the name of a user instead of treating the user as an organization, e.g., site admins can no longer create a team in a user account. [#8697](https://github.com/gogs/gogs/pull/8697)
