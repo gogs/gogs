@@ -439,6 +439,8 @@ func mountWebAPIRoutes(f *flamego.Flame) {
 			f.Get("/orgs", getAdminOrgs)
 			f.Get("/repos", getAdminRepos)
 			f.Delete("/repos/{id}", deleteAdminRepo)
+			f.Get("/mirror-credentials", getAdminMirrorCredentials)
+			f.Post("/mirror-credentials/update", bindJSON(adminMirrorCredentialsUpdateRequest{}), postAdminMirrorCredentialsUpdate)
 			f.Combo("/notices").Get(getAdminNotices).Delete(bindJSON(adminNoticesDeleteRequest{}), deleteAdminNotices)
 			f.Delete("/notices/all", deleteAllAdminNotices)
 		}, requireAuthenticated, requireAdmin)

@@ -33,6 +33,7 @@ All notable changes to Gogs are documented in this file.
 - API endpoint for an access token to delete itself: `DELETE /user/token`, e.g., for a tool to revoke its token when it is done. [#8574](https://github.com/gogs/gogs/pull/8574)
 - Commit pages link issue references and @mentions in commit messages, and commit lists and file lists also link @mentions. [#8628](https://github.com/gogs/gogs/pull/8628)
 - The API lists commits page by page with `page`, and from a branch, tag or commit with `sha`. It lists branches page by page with `page` and `pageSize`. Commits, branches and repository search take the page size as either `pageSize` or `limit`. [#8582](https://github.com/gogs/gogs/pull/8582)
+- An admin-only "Mirror credentials" page that groups the credentials used by mirror repositories by username, password and clone domain, shows how many repositories and organizations use each one, and allows updating credentials for all or selected repositories at once.
 
 ### Changed
 

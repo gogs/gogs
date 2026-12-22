@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   HeartPulse,
+  KeyRound,
   LayoutDashboard,
   type LucideIcon,
   PanelLeft,
@@ -44,6 +45,7 @@ const NAV: { title?: string; items: NavItem[] }[] = [
       { path: "/users", label: "admin.users", icon: User },
       { path: "/orgs", label: "admin.organizations", icon: Building2 },
       { path: "/repos", label: "admin.repositories", icon: BookMarked },
+      { path: "/mirror-credentials", label: "admin.mirror_credentials", icon: KeyRound },
     ],
   },
   {

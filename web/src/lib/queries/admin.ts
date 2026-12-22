@@ -119,6 +119,43 @@ export function deleteAdminRepo(id: number) {
   return send("DELETE", adminURL(`/repos/${id}`));
 }
 
+export interface AdminMirrorCredentialRepo {
+  id: number;
+  owner: string;
+  name: string;
+  fullName: string;
+  address: string;
+}
+
+export interface AdminMirrorCredentialGroup {
+  id: string;
+  username: string;
+  password: string;
+  domain: string;
+  repoCount: number;
+  orgCount: number;
+  repos: AdminMirrorCredentialRepo[];
+}
+
+export interface AdminMirrorCredentials {
+  groups: AdminMirrorCredentialGroup[];
+  total: number;
+  repoCount: number;
+}
+
+export function fetchAdminMirrorCredentials() {
+  return fetchJSON<AdminMirrorCredentials>(adminURL("/mirror-credentials"));
+}
+
+export interface AdminMirrorCredentialsUpdateResult {
+  updated: number[];
+  failed: { repoID: number; error: string }[];
+}
+
+export function updateAdminMirrorCredentials(body: { repoIDs: number[]; username: string; password: string }) {
+  return submit<AdminMirrorCredentialsUpdateResult>("POST", adminURL("/mirror-credentials/update"), body);
+}
+
 export interface AdminNotice {
   id: number;
   // Translated, e.g., "Repository".
