@@ -2033,6 +2033,12 @@ func (s *RepositoriesStore) ListNonMirrors(ctx context.Context) ([]*Repository, 
 	return repos, s.db.WithContext(ctx).Where("is_mirror = ?", false).Order("id ASC").Find(&repos).Error
 }
 
+// ListMirrors returns the mirror repositories, in the order they were created.
+func (s *RepositoriesStore) ListMirrors(ctx context.Context) ([]*Repository, error) {
+	repos := make([]*Repository, 0, 10)
+	return repos, s.db.WithContext(ctx).Where("is_mirror = ?", true).Order("id ASC").Find(&repos).Error
+}
+
 type UserRepoOptions struct {
 	UserID   int64
 	Private  bool

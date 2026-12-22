@@ -24,6 +24,7 @@ import {
   fetchAdminAuthSource,
   fetchAdminAuthSources,
   fetchAdminConfig,
+  fetchAdminMirrorCredentials,
   fetchAdminMonitor,
   fetchAdminNotices,
   fetchAdminOrgs,
@@ -38,6 +39,7 @@ import type { UserInfo } from "@/lib/user-info";
 import { AdminAuthSourceEdit, AdminAuthSourceNew } from "@/pages/admin/Auths";
 import { AdminServerHealth } from "@/pages/admin/Health";
 import { AdminAuthSources, AdminNotices, AdminOrgs, AdminRepos, AdminUsers } from "@/pages/admin/Lists";
+import { AdminMirrorCredentials } from "@/pages/admin/MirrorCredentials";
 import { AdminOverview } from "@/pages/admin/Overview";
 import { AdminError, AdminNotFound } from "@/pages/admin/Problem";
 import { AdminConfig, AdminJobs, AdminOperations } from "@/pages/admin/System";
@@ -287,6 +289,16 @@ export function createAdminRoutes(rootRoute: AnyRoute) {
     },
   });
 
+  const mirrorCredentialsRoute = createRoute({
+    getParentRoute: () => adminRoute,
+    ...PAGE,
+    path: "mirror-credentials",
+    loader: ({ location }) => loadAdminPage(location, fetchAdminMirrorCredentials),
+    component: function MirrorCredentials() {
+      return <AdminMirrorCredentials data={mirrorCredentialsRoute.useLoaderData()} />;
+    },
+  });
+
   const authsRoute = createRoute({
     getParentRoute: () => adminRoute,
     ...PAGE,
@@ -363,6 +375,7 @@ export function createAdminRoutes(rootRoute: AnyRoute) {
       userEditRoute,
       orgsRoute,
       reposRoute,
+      mirrorCredentialsRoute,
       authsRoute,
       authNewRoute,
       authEditRoute,
