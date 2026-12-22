@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useMenuFocus } from "@/lib/use-menu-focus";
 
 export interface FileHeaderMenuProps {
   filePath: string;
@@ -23,6 +24,7 @@ export interface FileHeaderMenuProps {
 // Sits on the right of each file header (next to the +/- stats and collapse
 // chevron) and matches GitHub's three-dot pattern.
 export function FileHeaderMenu({
+  filePath,
   prevFilePath,
   viewFileHref,
   rawFileHref,
@@ -32,18 +34,19 @@ export function FileHeaderMenu({
 }: FileHeaderMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const menu = useMenuFocus();
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <MenuTrigger aria-label={t("more_actions")} />
+            <MenuTrigger {...menu.trigger} aria-label={`${t("more_actions")}: ${filePath}`} />
           </PopoverTrigger>
         </TooltipTrigger>
         {!open ? <TooltipContent>{t("more_actions")}</TooltipContent> : null}
       </Tooltip>
-      <PopoverContent align="end" sideOffset={4} className="w-48 p-1 text-sm">
+      <PopoverContent align="end" sideOffset={4} className="w-48 p-1 text-sm" {...menu.content}>
         <ul className="flex flex-col">
           <li>
             <Link
