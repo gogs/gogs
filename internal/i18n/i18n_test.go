@@ -1,6 +1,7 @@
 package i18n
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -78,4 +79,58 @@ func TestLocalizer(t *testing.T) {
 		f.ServeHTTP(resp, req)
 		assert.Equal(t, "de-DE Gabel Star", resp.Body.String())
 	})
+}
+
+func TestLocalizer_Cookie(t *testing.T) {
+	tests := []struct {
+		name         string
+		cookieSecure bool
+		target       string
+		cookie       string
+		wantStatus   int
+		wantLang     string
+	}{
+		{name: "from header", target: "/", wantStatus: http.StatusOK, wantLang: "en-US"},
+		{name: "from header and secure", cookieSecure: true, target: "/", wantStatus: http.StatusOK, wantLang: "en-US"},
+		{name: "from query", target: "/?lang=de-DE", wantStatus: http.StatusFound, wantLang: "de-DE"},
+		{name: "from query and secure", cookieSecure: true, target: "/?lang=de-DE", wantStatus: http.StatusFound, wantLang: "de-DE"},
+		{name: "from cookie and secure", cookieSecure: true, target: "/", cookie: "de-DE", wantStatus: http.StatusOK},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			h, err := Localizer(Options{
+				Files: map[string][]byte{
+					"locale_en-US.ini": []byte("[repo]\nfork = Fork\n"),
+					"locale_de-DE.ini": []byte("[repo]\nfork = Gabel\n"),
+				},
+				Langs:        []string{"en-US", "de-DE"},
+				Names:        []string{"English", "Deutsch"},
+				DefaultLang:  "en-US",
+				CookieSecure: test.cookieSecure,
+			})
+			require.NoError(t, err)
+
+			f := flamego.New()
+			f.Use(h)
+			f.Get("/", func(l Locale) string { return l.Language() })
+			resp := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", test.target, nil)
+			if test.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: "lang", Value: test.cookie})
+			}
+			f.ServeHTTP(resp, req)
+
+			require.Equal(t, test.wantStatus, resp.Code)
+			cookies := resp.Result().Cookies()
+			if test.wantLang == "" {
+				assert.Empty(t, cookies)
+				return
+			}
+			require.Len(t, cookies, 1)
+			assert.Equal(t, "lang", cookies[0].Name)
+			assert.Equal(t, test.wantLang, cookies[0].Value)
+			assert.Equal(t, test.cookieSecure, cookies[0].Secure)
+			assert.True(t, cookies[0].HttpOnly)
+		})
+	}
 }

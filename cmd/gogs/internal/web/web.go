@@ -612,6 +612,7 @@ func newLocalizer() (flamego.Handler, error) {
 		Langs:           conf.I18n.Langs,
 		Names:           conf.I18n.Names,
 		DefaultLang:     "en-US",
+		CookieSecure:    conf.Session.CookieSecure,
 	})
 }
 
