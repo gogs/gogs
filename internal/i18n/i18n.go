@@ -61,6 +61,8 @@ type Options struct {
 	// DefaultLang is the language of messages missing from other languages. It
 	// need not be one of Langs.
 	DefaultLang string
+	// CookieSecure is whether browsers send the "lang" cookie over HTTPS only.
+	CookieSecure bool
 }
 
 // Localizer loads the locale files and returns the middleware that maps the
@@ -141,10 +143,12 @@ func Localizer(opts Options) (flamego.Handler, error) {
 
 		if !fromCookie {
 			http.SetCookie(c.ResponseWriter(), &http.Cookie{
-				Name:   "lang",
-				Value:  url.QueryEscape(lang),
-				Path:   "/" + strings.TrimPrefix(subURL, "/"),
-				MaxAge: 1<<31 - 1,
+				Name:     "lang",
+				Value:    url.QueryEscape(lang),
+				Path:     "/" + strings.TrimPrefix(subURL, "/"),
+				MaxAge:   1<<31 - 1,
+				Secure:   opts.CookieSecure,
+				HttpOnly: true,
 			})
 		}
 
