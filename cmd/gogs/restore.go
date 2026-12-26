@@ -122,7 +122,7 @@ func runRestore(ctx context.Context, cmd *cli.Command) error {
 	// Files are restored before the database because the current ones are kept as "<path>.bak" and can be moved
 	// back by hand, whereas a failed database import cannot be undone.
 	if !cmd.Bool("database-only") {
-		if err = checkLeftoverBackups(archivePath); err != nil {
+		if err = checkLeftoverBackups(archivePath, cmd.Bool("exclude-repos")); err != nil {
 			fatal("Failed to restore files", "error", err)
 		}
 
@@ -134,15 +134,15 @@ func runRestore(ctx context.Context, cmd *cli.Command) error {
 		}
 
 		// Data files
-		_ = os.MkdirAll(conf.Server.AppDataPath, os.ModePerm)
-		for _, dir := range backupDataDirs {
+		for _, dir := range backupDataDirs(cmd.Bool("exclude-repos")) {
 			// Skip if the backup archive does not have the corresponding data.
-			srcPath := filepath.Join(archivePath, "data", dir)
+			srcPath := filepath.Join(archivePath, "data", dir.name)
 			if !osx.IsDir(srcPath) {
 				continue
 			}
 
-			if err = replacePath(srcPath, filepath.Join(conf.Server.AppDataPath, dir)); err != nil {
+			_ = os.MkdirAll(filepath.Dir(dir.path), os.ModePerm)
+			if err = replacePath(srcPath, dir.path); err != nil {
 				fatal("Failed to import 'data'", "error", err)
 			}
 		}
@@ -207,7 +207,7 @@ func moveAside(path string) error {
 
 // checkLeftoverBackups returns an error when a path that the restore moves aside already has a "<path>.bak", so
 // the restore stops before it replaces any file rather than partway through.
-func checkLeftoverBackups(archivePath string) error {
+func checkLeftoverBackups(archivePath string, excludeRepos bool) error {
 	var paths []string
 	// The archive may have no custom files, in which case none are replaced.
 	entries, _ := os.ReadDir(filepath.Join(archivePath, "custom"))
@@ -216,9 +216,9 @@ func checkLeftoverBackups(archivePath string) error {
 			paths = append(paths, filepath.Join(conf.CustomDir(), e.Name()))
 		}
 	}
-	for _, dir := range backupDataDirs {
-		if osx.IsDir(filepath.Join(archivePath, "data", dir)) {
-			paths = append(paths, filepath.Join(conf.Server.AppDataPath, dir))
+	for _, dir := range backupDataDirs(excludeRepos) {
+		if osx.IsDir(filepath.Join(archivePath, "data", dir.name)) {
+			paths = append(paths, dir.path)
 		}
 	}
 
@@ -245,7 +245,7 @@ func leftoverBackupError(path string) error {
 // skipCustomEntry reports whether the restore leaves the entry of the custom directory as it is:
 //   - "data" is never touched, the same as in backups, because it is the app data directory in the Docker setup,
 //     which holds the open SQLite database.
-//   - An app data directory, which is also in the custom directory when APP_DATA_PATH points there, is restored
+//   - A data directory, which is also in the custom directory when the configuration points there, is restored
 //     from the archive's "data".
 //   - "<name>.bak" is what an earlier restore kept. Older backups include it, and restoring it would move the current
 //     one to "<name>.bak.bak".
@@ -256,8 +256,8 @@ func skipCustomEntry(customDir, name string) bool {
 	path := filepath.Join(customDir, name)
 	absPath, _ := filepath.Abs(path)
 	info, statErr := os.Stat(path)
-	for _, dir := range backupDataDirs {
-		dataPath := filepath.Join(conf.Server.AppDataPath, dir)
+	for _, dir := range backupDataDirs(false) {
+		dataPath := dir.path
 		if absDataPath, _ := filepath.Abs(dataPath); absPath == absDataPath {
 			return true
 		}

@@ -48,8 +48,26 @@ const (
 	archiveRootDir             = "gogs-backup"
 )
 
-// backupDataDirs are the directories under the app data path that are included in a backup and restored from it.
-var backupDataDirs = []string{"ssh", "attachments", "avatars", "repo-avatars"}
+// dataDir is a directory that is included in a backup and restored from it.
+type dataDir struct {
+	name string // The name under "data" in the backup archive.
+	path string // Where the configuration puts the directory.
+}
+
+// backupDataDirs returns the data directories of the current configuration.
+func backupDataDirs(excludeRepos bool) []dataDir {
+	dirs := []dataDir{
+		{name: "ssh", path: filepath.Join(conf.Server.AppDataPath, "ssh")},
+		{name: "attachments", path: conf.Attachment.Path},
+		{name: "avatars", path: conf.Picture.AvatarUploadPath},
+		{name: "repo-avatars", path: conf.Picture.RepositoryAvatarUploadPath},
+	}
+	// LFS objects are part of the repositories.
+	if !excludeRepos {
+		dirs = append(dirs, dataDir{name: "lfs-objects", path: conf.LFS.ObjectsPath})
+	}
+	return dirs
+}
 
 func runBackup(ctx context.Context, cmd *cli.Command) error {
 	logger := conf.NewConsoleLogger(os.Stdout)
@@ -140,13 +158,12 @@ func runBackup(ctx context.Context, cmd *cli.Command) error {
 		}
 
 		// Data files
-		for _, dir := range backupDataDirs {
-			dirPath := filepath.Join(conf.Server.AppDataPath, dir)
-			if !osx.IsDir(dirPath) {
+		for _, dir := range backupDataDirs(cmd.Bool("exclude-repos")) {
+			if !osx.IsDir(dir.path) {
 				continue
 			}
 
-			if err = z.add(path.Join(archiveRootDir+"/data", dir), dirPath); err != nil {
+			if err = z.add(path.Join(archiveRootDir+"/data", dir.name), dir.path); err != nil {
 				fatal("Failed to include 'data'", "error", err)
 			}
 		}
