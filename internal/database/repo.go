@@ -1892,13 +1892,13 @@ type SearchRepoOptions struct {
 
 // SearchRepositoryByName takes keyword and part of repository name to search,
 // it returns results in given range and number of total results.
-func SearchRepositoryByName(opts *SearchRepoOptions) (repos []*Repository, count int64, err error) {
+func SearchRepositoryByName(ctx context.Context, opts *SearchRepoOptions) (repos []*Repository, count int64, err error) {
 	if opts.Page <= 0 {
 		opts.Page = 1
 	}
 
 	repos = make([]*Repository, 0, opts.PageSize)
-	sess := x.Alias("repo")
+	sess := x.Context(ctx).Alias("repo")
 	// Attempt to find repositories that opts.UserID has access to,
 	// this does not include other people's private repositories even if opts.UserID is an admin.
 	if !opts.Private && opts.UserID > 0 {
@@ -2317,8 +2317,10 @@ func (repos RepositoryList) loadAttributes(e Engine) error {
 	return nil
 }
 
-func (repos RepositoryList) LoadAttributes() error {
-	return repos.loadAttributes(x)
+func (repos RepositoryList) LoadAttributes(ctx context.Context) error {
+	sess := x.NewSession().Context(ctx)
+	defer sess.Close()
+	return repos.loadAttributes(sess)
 }
 
 type MirrorRepositoryList []*Repository

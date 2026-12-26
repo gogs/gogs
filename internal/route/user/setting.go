@@ -531,7 +531,7 @@ func SettingsRepos(c *context.Context) {
 		c.Errorf(err, "get user and collaborative repositories")
 		return
 	}
-	if err = database.RepositoryList(repos).LoadAttributes(); err != nil {
+	if err = database.RepositoryList(repos).LoadAttributes(c.Req.Context()); err != nil {
 		c.Errorf(err, "load attributes")
 		return
 	}
