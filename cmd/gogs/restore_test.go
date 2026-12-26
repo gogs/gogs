@@ -52,16 +52,16 @@ func TestRestoreCustomDir(t *testing.T) {
 	})
 
 	for _, test := range []struct {
-		name        string
-		appDataPath func(t *testing.T, customDir string) string
+		name     string
+		dataPath func(t *testing.T, customDir string) string
 	}{
 		{
-			name:        "keeps app data directories in place",
-			appDataPath: func(_ *testing.T, customDir string) string { return customDir },
+			name:     "keeps data directories in place",
+			dataPath: func(_ *testing.T, customDir string) string { return customDir },
 		},
 		{
-			name: "keeps app data directories in place through symlink",
-			appDataPath: func(t *testing.T, customDir string) string {
+			name: "keeps data directories in place through symlink",
+			dataPath: func(t *testing.T, customDir string) string {
 				link := filepath.Join(filepath.Dir(customDir), "custom-link")
 				if err := os.Symlink(customDir, link); err != nil {
 					t.Skip("Symlinks are not supported:", err)
@@ -74,16 +74,16 @@ func TestRestoreCustomDir(t *testing.T) {
 			root := t.TempDir()
 			customDir := filepath.Join(root, "custom")
 			writeFile(t, filepath.Join(customDir, "attachments", "a"), "current")
-			before := conf.Server.AppDataPath
-			conf.Server.AppDataPath = test.appDataPath(t, customDir)
-			t.Cleanup(func() { conf.Server.AppDataPath = before })
+			before := conf.Attachment.Path
+			conf.Attachment.Path = filepath.Join(test.dataPath(t, customDir), "attachments")
+			t.Cleanup(func() { conf.Attachment.Path = before })
 			srcDir := filepath.Join(root, "archive", "custom")
 			writeFile(t, filepath.Join(srcDir, "attachments", "a"), "restored")
 			writeFile(t, filepath.Join(srcDir, "conf", "app.ini"), "restored")
 
 			require.NoError(t, restoreCustomDir(srcDir, customDir))
 
-			// The app data restore replaces it, which fails on a leftover "attachments.bak".
+			// The data restore replaces it, which fails on a leftover "attachments.bak".
 			assert.Equal(t, "current", readFile(t, filepath.Join(customDir, "attachments", "a")))
 			assert.NoDirExists(t, filepath.Join(customDir, "attachments.bak"))
 			assert.Equal(t, "restored", readFile(t, filepath.Join(customDir, "conf", "app.ini")))
@@ -143,4 +143,14 @@ func TestReplacePath(t *testing.T) {
 		assert.Equal(t, "current", readFile(t, filepath.Join(dstPath, "app.ini")))
 		assert.NoDirExists(t, dstPath+".bak")
 	})
+}
+
+func TestBackupDataDirs(t *testing.T) {
+	beforeAttachment, beforeLFS := conf.Attachment.Path, conf.LFS.ObjectsPath
+	conf.Attachment.Path, conf.LFS.ObjectsPath = "uploads", "lfs"
+	t.Cleanup(func() { conf.Attachment.Path, conf.LFS.ObjectsPath = beforeAttachment, beforeLFS })
+
+	assert.Contains(t, backupDataDirs(false), dataDir{name: "attachments", path: "uploads"})
+	assert.Contains(t, backupDataDirs(false), dataDir{name: "lfs-objects", path: "lfs"})
+	assert.NotContains(t, backupDataDirs(true), dataDir{name: "lfs-objects", path: "lfs"})
 }
