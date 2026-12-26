@@ -38,7 +38,7 @@ func Repos(c *context.Context) {
 		}
 		count = database.CountRepositories(true)
 	} else {
-		repos, count, err = database.SearchRepositoryByName(&database.SearchRepoOptions{
+		repos, count, err = database.SearchRepositoryByName(c.Req.Context(), &database.SearchRepoOptions{
 			Keyword:  keyword,
 			OrderBy:  "id ASC",
 			Private:  true,
@@ -54,7 +54,7 @@ func Repos(c *context.Context) {
 	c.Data["Total"] = count
 	c.Data["Page"] = paginater.New(int(count), conf.UI.Admin.RepoPagingNum, page, 5)
 
-	if err = database.RepositoryList(repos).LoadAttributes(); err != nil {
+	if err = database.RepositoryList(repos).LoadAttributes(c.Req.Context()); err != nil {
 		c.Error(err, "load attributes")
 		return
 	}

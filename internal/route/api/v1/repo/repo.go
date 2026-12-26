@@ -43,7 +43,7 @@ func Search(c *context.APIContext) {
 		}
 	}
 
-	repos, count, err := database.SearchRepositoryByName(opts)
+	repos, count, err := database.SearchRepositoryByName(c.Req.Context(), opts)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, map[string]any{
 			"ok":    false,
@@ -52,7 +52,7 @@ func Search(c *context.APIContext) {
 		return
 	}
 
-	if err = database.RepositoryList(repos).LoadAttributes(); err != nil {
+	if err = database.RepositoryList(repos).LoadAttributes(c.Req.Context()); err != nil {
 		c.JSON(http.StatusInternalServerError, map[string]any{
 			"ok":    false,
 			"error": err.Error(),
@@ -97,7 +97,7 @@ func listUserRepositories(c *context.APIContext, username string) {
 		return
 	}
 
-	if err = database.RepositoryList(ownRepos).LoadAttributes(); err != nil {
+	if err = database.RepositoryList(ownRepos).LoadAttributes(c.Req.Context()); err != nil {
 		c.Error(err, "load attributes")
 		return
 	}
@@ -122,7 +122,7 @@ func listUserRepositories(c *context.APIContext, username string) {
 	for repo := range accessibleReposWithAccessMode {
 		accessibleRepos = append(accessibleRepos, repo)
 	}
-	if err = database.RepositoryList(accessibleRepos).LoadAttributes(); err != nil {
+	if err = database.RepositoryList(accessibleRepos).LoadAttributes(c.Req.Context()); err != nil {
 		c.Error(err, "load attributes for accessible repositories")
 		return
 	}

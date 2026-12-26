@@ -125,7 +125,7 @@ func Dashboard(c *context.Context) {
 		if err != nil {
 			c.Error(err, "get accessible repositories by collaborator")
 			return
-		} else if err = database.RepositoryList(collaborateRepos).LoadAttributes(); err != nil {
+		} else if err = database.RepositoryList(collaborateRepos).LoadAttributes(c.Req.Context()); err != nil {
 			c.Error(err, "load attributes")
 			return
 		}
