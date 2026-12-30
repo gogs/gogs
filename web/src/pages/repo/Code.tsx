@@ -591,7 +591,7 @@ function AddFileMenu({ newFile, upload }: { newFile: ReactNode; upload: ReactNod
           <ChevronDown className="size-3.5" aria-hidden />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-48 flex-col p-1">
+      <PopoverContent align="end" aria-label={t("repo.add_file")} className="flex w-48 flex-col p-1">
         {newFile}
         {upload}
       </PopoverContent>
@@ -627,7 +627,12 @@ function FileMenu({
           </TooltipTrigger>
           <TooltipContent>{t("repo.more_file_actions")}</TooltipContent>
         </Tooltip>
-        <PopoverContent align="end" className="flex w-52 flex-col p-1" onClick={() => setOpen(false)}>
+        <PopoverContent
+          align="end"
+          aria-label={t("repo.more_file_actions")}
+          className="flex w-52 flex-col p-1"
+          onClick={() => setOpen(false)}
+        >
           {permalink}
           <button
             type="button"
@@ -877,6 +882,7 @@ function OutlineMenu({ headings }: { headings: OutlineHeading[] }) {
       </Tooltip>
       <PopoverContent
         align="end"
+        aria-label={label}
         collisionPadding={16}
         className="flex max-h-(--radix-popover-content-available-height) flex-col w-80 max-w-[calc(100vw-2rem)] p-2"
         onCloseAutoFocus={(e) => {
@@ -929,7 +935,11 @@ function CloneMenu({ links, archiveLink }: { links: RepoSrcData["cloneLinks"]; a
           <ChevronDown className="size-3.5" aria-hidden />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 p-3">
+      <PopoverContent
+        align="end"
+        aria-label={t("repo.code")}
+        className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 p-3"
+      >
         {links?.https || links?.ssh ? (
           <section aria-labelledby="repo-clone-heading">
             <h2 id="repo-clone-heading" className="mb-2 text-sm font-semibold">
