@@ -322,6 +322,9 @@ func postRepoMigrate(c flamego.Context, logger *logx.Logger, l i18n.Locale, view
 	// The reasons Git gives help the viewer fix the address or the
 	// credentials, once the credentials are masked.
 	reason := database.HandleMirrorCredentials(err.Error(), true)
+	if database.IsMirrorTLSVerificationError(err) {
+		reason += " " + database.MigrationCertificateHint
+	}
 	switch {
 	case strings.Contains(err.Error(), "Authentication failed") ||
 		strings.Contains(err.Error(), "could not read Username"):

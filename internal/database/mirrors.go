@@ -111,6 +111,38 @@ func HandleMirrorCredentials(url string, mosaics bool) string {
 	return url[:start+3] + url[i+1:]
 }
 
+// IsMirrorTLSVerificationError reports whether err looks like a Git or TLS
+// certificate verification failure, such as a self-signed remote certificate.
+func IsMirrorTLSVerificationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, fragment := range []string{
+		"peer's certificate issuer is not recognized",
+		"peer certificate cannot be authenticated with known ca certificates",
+		"server certificate verification failed",
+		"ssl certificate problem",
+		"tls: failed to verify certificate",
+		"x509: certificate signed by unknown authority",
+		"certificate verify failed",
+		"unable to get local issuer certificate",
+		"self signed certificate",
+		"self-signed certificate",
+	} {
+		if strings.Contains(message, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+// MigrationCertificateHint is appended to a migration error when the remote
+// Git server certificate could not be verified. It follows the maintainer
+// direction on #2089: explain the failure and point to trusting the certificate,
+// without disabling TLS verification.
+const MigrationCertificateHint = "The remote Git server certificate is not trusted. Ask the remote server administrator to install a trusted certificate, or configure the Git CA bundle for the user running Gogs with git config --global http.sslCAInfo /path/to/certificate.crt and try again."
+
 // Address returns mirror address from Git repository config without credentials.
 func (m *Mirror) Address() string {
 	m.readAddress(handleLogger())
