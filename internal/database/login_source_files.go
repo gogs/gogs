@@ -15,6 +15,7 @@ import (
 	"gogs.io/gogs/internal/auth"
 	"gogs.io/gogs/internal/auth/ldap"
 	"gogs.io/gogs/internal/auth/pam"
+	"gogs.io/gogs/internal/auth/saml"
 	"gogs.io/gogs/internal/auth/smtp"
 	"gogs.io/gogs/internal/errx"
 	"gogs.io/gogs/internal/osx"
@@ -188,6 +189,15 @@ func loadLoginSourceFiles(logger *logx.Logger, authdPath string, clock func() ti
 			}
 			loginSource.Type = auth.PAM
 			loginSource.Provider = pam.NewProvider(&cfg)
+
+		case "saml":
+			var cfg saml.Config
+			err = cfgSection.MapTo(&cfg)
+			if err != nil {
+				return errors.Wrap(err, `map "config" section`)
+			}
+			loginSource.Type = auth.SAML
+			loginSource.Provider = saml.NewProvider(&cfg)
 
 		case "github":
 			logger.Warn("Ignored login source file because GitHub sources are no longer supported", "path", path)

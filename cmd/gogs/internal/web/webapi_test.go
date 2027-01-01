@@ -390,6 +390,20 @@ func TestCrossOriginProtection(t *testing.T) {
 			wantCode: http.StatusNoContent,
 		},
 		{
+			name:     "SAML ACS POST from external Identity Provider",
+			method:   http.MethodPost,
+			path:     "/user/saml/1/acs",
+			header:   map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://idp.example.com"},
+			wantCode: http.StatusNoContent,
+		},
+		{
+			name:     "cross-site POST to non-ACS SAML path is rejected",
+			method:   http.MethodPost,
+			path:     "/user/saml/1",
+			header:   map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://idp.example.com"},
+			wantCode: http.StatusForbidden,
+		},
+		{
 			name:     "client that is not a browser",
 			method:   http.MethodPost,
 			path:     "/api/web/user/sign-in",

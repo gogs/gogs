@@ -14,6 +14,7 @@ import (
 	"gogs.io/gogs/internal/auth"
 	"gogs.io/gogs/internal/auth/ldap"
 	"gogs.io/gogs/internal/auth/pam"
+	"gogs.io/gogs/internal/auth/saml"
 	"gogs.io/gogs/internal/auth/smtp"
 	"gogs.io/gogs/internal/errx"
 )
@@ -105,6 +106,14 @@ func (s *LoginSource) AfterFind(_ *gorm.DB) error {
 		}
 		s.Provider = pam.NewProvider(&cfg)
 
+	case auth.SAML:
+		var cfg saml.Config
+		err := json.Unmarshal([]byte(s.Config), &cfg)
+		if err != nil {
+			return err
+		}
+		s.Provider = saml.NewProvider(&cfg)
+
 	case auth.Removed:
 		// Left without a provider, since the queries that return sources leave
 		// these out.
@@ -150,6 +159,10 @@ func (s *LoginSource) IsPAM() bool {
 	return s.Type == auth.PAM
 }
 
+func (s *LoginSource) IsSAML() bool {
+	return s.Type == auth.SAML
+}
+
 func (s *LoginSource) LDAP() *ldap.Config {
 	return s.Provider.Config().(*ldap.Config)
 }
@@ -160,6 +173,15 @@ func (s *LoginSource) SMTP() *smtp.Config {
 
 func (s *LoginSource) PAM() *pam.Config {
 	return s.Provider.Config().(*pam.Config)
+}
+
+func (s *LoginSource) SAML() *saml.Config {
+	return s.Provider.Config().(*saml.Config)
+}
+
+// SAMLProvider returns the underlying SAML provider.
+func (s *LoginSource) SAMLProvider() *saml.Provider {
+	return s.Provider.(*saml.Provider)
 }
 
 // LoginSourcesStore is the storage layer for login sources.

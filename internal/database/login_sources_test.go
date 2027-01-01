@@ -13,6 +13,7 @@ import (
 	"gogs.io/gogs/internal/auth"
 	"gogs.io/gogs/internal/auth/ldap"
 	"gogs.io/gogs/internal/auth/pam"
+	"gogs.io/gogs/internal/auth/saml"
 	"gogs.io/gogs/internal/auth/smtp"
 	"gogs.io/gogs/internal/errx"
 )
@@ -126,6 +127,11 @@ func TestLoginSource_AfterFind(t *testing.T) {
 			name:     "PAM",
 			authType: auth.PAM,
 			wantType: &pam.Provider{},
+		},
+		{
+			name:     "SAML",
+			authType: auth.SAML,
+			wantType: &saml.Provider{},
 		},
 	}
 	for _, test := range tests {

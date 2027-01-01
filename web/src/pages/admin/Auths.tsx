@@ -28,6 +28,10 @@ const LDAP = 2;
 const SMTP = 3;
 const PAM = 4;
 const DLDAP = 5;
+const SAML = 7;
+
+const TEXTAREA_CLASS =
+  "block w-full rounded-md border border-(--color-input) bg-(--color-field) px-3 py-2 font-mono text-sm text-(--color-foreground) outline-none transition-colors focus-visible:border-(--color-ring) focus-visible:ring-1 focus-visible:ring-(--color-ring) disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-(--color-destructive)";
 
 // FIELD_ORDER is the display order of the fields, so the first one the server
 // rejects gets focus.
@@ -56,6 +60,16 @@ const FIELD_ORDER = [
   "smtpPort",
   "allowedDomains",
   "pamServiceName",
+  "idpMetadataURL",
+  "serviceProviderIssuer",
+  "loginAttribute",
+  "usernameAttribute",
+  "emailAttribute",
+  "fullNameAttribute",
+  "adminAttribute",
+  "adminValue",
+  "serviceProviderCertificate",
+  "serviceProviderPrivateKey",
 ] as const;
 
 const NEW_SOURCE: AdminAuthSourceForm = {
@@ -64,6 +78,7 @@ const NEW_SOURCE: AdminAuthSourceForm = {
   isActive: true,
   isDefault: true,
   bindPassword: "",
+  serviceProviderPrivateKey: "",
   securityProtocol: 0,
   host: "",
   port: 0,
@@ -88,6 +103,15 @@ const NEW_SOURCE: AdminAuthSourceForm = {
   allowedDomains: "",
   tls: false,
   pamServiceName: "",
+  idpMetadataURL: "",
+  serviceProviderIssuer: "",
+  serviceProviderCertificate: "",
+  loginAttribute: "",
+  usernameAttribute: "",
+  emailAttribute: "",
+  fullNameAttribute: "",
+  adminAttribute: "",
+  adminValue: "",
   skipVerify: false,
 };
 
@@ -115,11 +139,23 @@ const TYPE_FIELDS: Partial<Record<number, readonly (keyof AdminAuthSourceForm)[]
   [DLDAP]: [...LDAP_FIELDS, "userDN"],
   [SMTP]: ["smtpAuth", "smtpHost", "smtpPort", "allowedDomains", "tls"],
   [PAM]: ["pamServiceName"],
+  [SAML]: [
+    "idpMetadataURL",
+    "serviceProviderIssuer",
+    "serviceProviderCertificate",
+    "serviceProviderPrivateKey",
+    "loginAttribute",
+    "usernameAttribute",
+    "emailAttribute",
+    "fullNameAttribute",
+    "adminAttribute",
+    "adminValue",
+  ],
 };
 
 function usesTLS(form: AdminAuthSourceForm) {
   const isLDAP = form.type === LDAP || form.type === DLDAP;
-  return form.type === SMTP || (isLDAP && form.securityProtocol > 0);
+  return form.type === SMTP || form.type === SAML || (isLDAP && form.securityProtocol > 0);
 }
 
 // fieldsOfType resets the fields that the form does not show for the type of
@@ -147,7 +183,11 @@ function AuthSourceForm({ source }: { source?: AdminAuthSourceDetail }) {
     // Copy only the form fields, so read-only details such as the ID stay out
     // of update requests.
     const fields = Object.keys(NEW_SOURCE).map((key) => [key, source[key as keyof AdminAuthSourceDetail]]);
-    return { ...(Object.fromEntries(fields) as AdminAuthSourceForm), bindPassword: "" };
+    return {
+      ...(Object.fromEntries(fields) as AdminAuthSourceForm),
+      bindPassword: "",
+      serviceProviderPrivateKey: "",
+    };
   });
   const save = useMutation({
     mutationFn: async () => {
@@ -162,7 +202,7 @@ function AuthSourceForm({ source }: { source?: AdminAuthSourceDetail }) {
         return;
       }
       toast.success(t("admin.auths.update_success"));
-      setForm({ ...form, bindPassword: "" });
+      setForm({ ...form, bindPassword: "", serviceProviderPrivateKey: "" });
       await router.invalidate();
     },
   });
@@ -178,6 +218,20 @@ function AuthSourceForm({ source }: { source?: AdminAuthSourceDetail }) {
         name={key}
         autoComplete="off"
         placeholder={opts.placeholder}
+        value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+      />
+    </FormField>
+  );
+  const textareaField = (key: TextKey, label: string, opts: { helper?: string; placeholder?: string } = {}) => (
+    <FormField id={key} label={label} helper={opts.helper} error={fields[key]} invalid={key in fields}>
+      <textarea
+        id={key}
+        name={key}
+        rows={4}
+        spellCheck={false}
+        placeholder={opts.placeholder}
+        className={TEXTAREA_CLASS}
         value={form[key]}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
       />
@@ -366,6 +420,51 @@ function AuthSourceForm({ source }: { source?: AdminAuthSourceDetail }) {
         {form.type === PAM
           ? textField("pamServiceName", t("admin.auths.pam_service_name"), { placeholder: "system-auth" })
           : null}
+
+        {form.type === SAML ? (
+          <>
+            {textField("idpMetadataURL", t("admin.auths.saml_idp_metadata_url"), {
+              helper: t("admin.auths.saml_idp_metadata_url_helper"),
+              placeholder: "https://idp.example.com/saml/metadata",
+            })}
+            {textField("serviceProviderIssuer", t("admin.auths.saml_sp_issuer"), {
+              helper: t("admin.auths.saml_sp_issuer_helper"),
+            })}
+            {source?.samlMetadataURL ? (
+              <FormField id="samlMetadataURL" label={t("admin.auths.saml_sp_metadata_url")} invalid={false}>
+                <Input id="samlMetadataURL" readOnly value={source.samlMetadataURL} />
+              </FormField>
+            ) : null}
+            {source?.samlACSURL ? (
+              <FormField id="samlACSURL" label={t("admin.auths.saml_sp_acs_url")} invalid={false}>
+                <Input id="samlACSURL" readOnly value={source.samlACSURL} />
+              </FormField>
+            ) : null}
+            {textField("loginAttribute", t("admin.auths.saml_login_attribute"), {
+              helper: t("admin.auths.saml_login_attribute_helper"),
+            })}
+            {textField("usernameAttribute", t("admin.auths.attribute_username"), {
+              helper: t("admin.auths.saml_username_attribute_helper"),
+            })}
+            {textField("emailAttribute", t("admin.auths.attribute_mail"), { placeholder: "email" })}
+            {textField("fullNameAttribute", t("admin.auths.saml_full_name_attribute"), { placeholder: "displayName" })}
+            {textField("adminAttribute", t("admin.auths.saml_admin_attribute"), {
+              helper: t("admin.auths.saml_admin_attribute_helper"),
+              placeholder: "groups",
+            })}
+            {textField("adminValue", t("admin.auths.saml_admin_value"), { placeholder: "gogs-admins" })}
+            {textareaField("serviceProviderCertificate", t("admin.auths.saml_sp_certificate"), {
+              helper: t("admin.auths.saml_sp_certificate_helper"),
+              placeholder: "-----BEGIN CERTIFICATE-----",
+            })}
+            {textareaField("serviceProviderPrivateKey", t("admin.auths.saml_sp_private_key"), {
+              helper: source?.hasServiceProviderPrivateKey
+                ? `${t("admin.users.password_helper")} ${t("admin.auths.saml_sp_private_key_helper")}`
+                : t("admin.auths.saml_sp_private_key_helper"),
+              placeholder: "-----BEGIN PRIVATE KEY-----",
+            })}
+          </>
+        ) : null}
       </FieldGrid>
 
       <div className={cn(CHECKBOX_GROUP, "border-t border-(--color-border) pt-5")}>

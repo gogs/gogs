@@ -22,6 +22,7 @@ const (
 	// Removed is the type of GitHub sources, whose support is removed. Stored
 	// sources of this type are ignored.
 	Removed // 6
+	SAML    // 7
 
 	Mock Type = 999
 )
@@ -33,6 +34,7 @@ func Name(typ Type) string {
 		DLDAP: "LDAP (simple auth)", // Via direct bind
 		SMTP:  "SMTP",
 		PAM:   "PAM",
+		SAML:  "SAML 2.0",
 	}[typ]
 }
 
@@ -73,6 +75,9 @@ type ExternalAccount struct {
 	Website string
 	// Whether the user should be prompted as a site admin.
 	Admin bool
+	// Whether Admin reflects an authoritative admin mapping that should be
+	// synchronized on subsequent sign-ins.
+	SyncAdmin bool
 }
 
 // Provider defines an authentication provider which authenticates against an
