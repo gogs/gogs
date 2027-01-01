@@ -1,5 +1,5 @@
 import { Link, getRouteApi, useNavigate } from "@tanstack/react-router";
-import { Eye, EyeOff, Fingerprint, KeyRound, LoaderCircle } from "lucide-react";
+import { Eye, EyeOff, Fingerprint, KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
@@ -21,6 +21,7 @@ export interface LoginSource {
 
 export interface SignInPage {
   loginSources: LoginSource[];
+  samlLoginSources?: LoginSource[];
 }
 
 interface SignInResponse {
@@ -49,6 +50,27 @@ type PasskeyState =
   | { status: "stopped"; reason: "attempts" | "timed-out" | "cancelled" };
 
 const route = getRouteApi("/user/sign-in");
+
+function samlErrorMessageKey(code: string | null): string | null {
+  switch (code) {
+    case "conflict":
+      return "auth.saml_account_conflict";
+    case "prohibited":
+      return "auth.prohibit_login_desc";
+    case "invalid_username":
+      return "auth.saml_invalid_username";
+    case "failed":
+      return "auth.saml_sign_in_failed";
+    default:
+      return null;
+  }
+}
+
+function samlStartHref(sourceID: number): string {
+  const redirectTo = new URLSearchParams(window.location.search).get("redirect_to") ?? "";
+  const base = subUrl(`/user/saml/${sourceID}`);
+  return redirectTo ? `${base}?redirect_to=${encodeURIComponent(redirectTo)}` : base;
+}
 
 // redirectAfterSignIn leaves for the page the visitor was sent to sign in
 // from.
@@ -110,23 +132,28 @@ export function SignIn() {
   const { t } = useTranslation();
   usePageTitle(t("sign_in"));
   const navigate = useNavigate();
-  const { loginSources } = route.useLoaderData();
+  const { loginSources, samlLoginSources = [] } = route.useLoaderData();
   const defaultSource = loginSources.find((s) => s.isDefault);
+  const initialSAMLErrorKey = samlErrorMessageKey(new URLSearchParams(window.location.search).get("saml_error"));
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loginSource, setLoginSource] = useState<number>(defaultSource?.id ?? 0);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(() =>
+    initialSAMLErrorKey ? t(initialSAMLErrorKey) : null,
+  );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const [passkeyPageURL] = useState(externalPageURL);
   // Visitors sign in with a passkey unless their browser does not support
-  // passkeys, passkeys do not work here, or they choose the password.
+  // passkeys, passkeys do not work here, a SAML source is the default or just
+  // returned an error, or they choose the password.
+  const hasDefaultSAML = samlLoginSources.some((s) => s.isDefault);
   const [method, setMethod] = useState<"passkey" | "password">(() =>
-    passkeysSupported() && !passkeyPageURL ? "passkey" : "password",
+    passkeysSupported() && !passkeyPageURL && !initialSAMLErrorKey && !hasDefaultSAML ? "passkey" : "password",
   );
   const [passkey, setPasskey] = useState<PasskeyState>({ status: "waiting", attempt: 1 });
   // Bumped to try signing in with a passkey again.
@@ -224,6 +251,7 @@ export function SignIn() {
           <CardContent className="pt-2">
             <PasskeySignIn
               state={passkey}
+              samlSources={samlLoginSources}
               onRetry={() => {
                 setPasskey({ status: "waiting", attempt: 1 });
                 setPasskeyRun((n) => n + 1);
@@ -363,6 +391,21 @@ export function SignIn() {
                   <Button type="submit" disabled={submitting} tabIndex={5} className="w-full">
                     {submitting ? t("auth.sign_in_submitting") : t("sign_in")}
                   </Button>
+                  {samlLoginSources.map((s) => (
+                    <Button key={s.id} variant={s.isDefault ? "default" : "outline"} asChild className="w-full">
+                      <a
+                        href={samlStartHref(s.id)}
+                        aria-disabled={submitting || undefined}
+                        className={submitting ? "pointer-events-none opacity-50" : undefined}
+                        onClick={(e) => {
+                          if (submitting) e.preventDefault();
+                        }}
+                      >
+                        <ShieldCheck className="size-4" aria-hidden />
+                        {t("auth.saml_sign_in_with", { name: s.name })}
+                      </a>
+                    </Button>
+                  ))}
                   {passkeysSupported() && passkeyPageURL ? (
                     <p className="text-center text-sm text-(--color-muted-foreground)">
                       <Trans
@@ -420,10 +463,12 @@ export function SignIn() {
 // stopped, offers to try again or to sign in with the password.
 function PasskeySignIn({
   state,
+  samlSources,
   onRetry,
   onUsePassword,
 }: {
   state: PasskeyState;
+  samlSources: LoginSource[];
   onRetry: () => void;
   onUsePassword: () => void;
 }) {
@@ -486,6 +531,14 @@ function PasskeySignIn({
             {t("auth.passkey_use_password")}
           </Button>
         )}
+        {samlSources.map((s) => (
+          <Button key={s.id} variant="outline" asChild className="w-full">
+            <a href={samlStartHref(s.id)}>
+              <ShieldCheck className="size-4" aria-hidden />
+              {t("auth.saml_sign_in_with", { name: s.name })}
+            </a>
+          </Button>
+        ))}
         <Button variant="link" size="inline" asChild className="self-center">
           <Link activeOptions={{ exact: true }} to="/user/sign-up">
             {t("auth.sign_up_now")}

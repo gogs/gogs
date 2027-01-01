@@ -93,6 +93,7 @@ func TestUsers(t *testing.T) {
 		test func(t *testing.T, ctx context.Context, s *UsersStore)
 	}{
 		{"Authenticate", usersAuthenticate},
+		{"AuthenticateExternalAccount", usersAuthenticateExternalAccount},
 		{"ChangeUsername", usersChangeUsername},
 		{"Count", usersCount},
 		{"Create", usersCreate},
@@ -1506,4 +1507,116 @@ func usersUnfollow(t *testing.T, ctx context.Context, s *UsersStore) {
 	bob, err = usersStore.GetByID(ctx, bob.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 0, bob.NumFollowers)
+}
+
+func usersAuthenticateExternalAccount(t *testing.T, ctx context.Context, s *UsersStore) {
+	loginSourcesStore := newLoginSourcesStore(s.db, NewMockLoginSourceFilesStore())
+	activeSource, err := loginSourcesStore.Create(
+		ctx,
+		CreateLoginSourceOptions{
+			Type:      auth.Mock,
+			Name:      "saml-active",
+			Activated: true,
+			Config:    mockProviderConfig{},
+		},
+	)
+	require.NoError(t, err)
+
+	inactiveSource, err := loginSourcesStore.Create(
+		ctx,
+		CreateLoginSourceOptions{
+			Type:      auth.Mock,
+			Name:      "saml-inactive",
+			Activated: false,
+			Config:    mockProviderConfig{},
+		},
+	)
+	require.NoError(t, err)
+
+	t.Run("invalid arguments", func(t *testing.T) {
+		_, err := s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{Login: "id-1"}, 0)
+		assert.Error(t, err)
+
+		_, err = s.AuthenticateExternalAccount(ctx, nil, activeSource.ID)
+		assert.True(t, auth.IsErrBadCredentials(err))
+
+		_, err = s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{Login: "   "}, activeSource.ID)
+		assert.True(t, auth.IsErrBadCredentials(err))
+	})
+
+	t.Run("inactive login source rejected", func(t *testing.T) {
+		_, err := s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{
+			Login: "id-inactive",
+			Name:  "inactiveuser",
+			Email: "inactive@example.com",
+		}, inactiveSource.ID)
+		assert.ErrorContains(t, err, "not activated")
+	})
+
+	t.Run("provisions new user on first login and matches by login_source and login_name", func(t *testing.T) {
+		u1, err := s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{
+			Login:    "urn:idp:user:1001",
+			Name:     "samlalice",
+			FullName: "Alice SAML",
+			Email:    "samlalice@example.com",
+			Admin:    true,
+		}, activeSource.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "samlalice", u1.Name)
+		assert.Equal(t, "urn:idp:user:1001", u1.LoginName)
+		assert.Equal(t, activeSource.ID, u1.LoginSource)
+		assert.True(t, u1.IsActive)
+		assert.True(t, u1.IsAdmin)
+
+		// Change the Gogs username; repeat SAML login with the same stable
+		// external Login still resolves the existing account rather than
+		// creating a duplicate.
+		require.NoError(t, s.ChangeUsername(ctx, u1.ID, "alice_renamed"))
+
+		u2, err := s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{
+			Login:    "urn:idp:user:1001",
+			Name:     "samlalice",
+			FullName: "Alice SAML Updated",
+			Email:    "alice.updated@example.com",
+		}, activeSource.ID)
+		require.NoError(t, err)
+		assert.Equal(t, u1.ID, u2.ID)
+		assert.Equal(t, "alice_renamed", u2.Name)
+		assert.Equal(t, "Alice SAML Updated", u2.FullName)
+		assert.Equal(t, "alice.updated@example.com", u2.Email)
+		assert.True(t, u2.IsAdmin, "admin status must be preserved when SyncAdmin is false")
+
+		// Authoritative admin mapping revokes and re-grants IsAdmin when SyncAdmin is true.
+		u3, err := s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{
+			Login:     "urn:idp:user:1001",
+			Name:      "samlalice",
+			Email:     "alice.updated@example.com",
+			Admin:     false,
+			SyncAdmin: true,
+		}, activeSource.ID)
+		require.NoError(t, err)
+		assert.False(t, u3.IsAdmin)
+	})
+
+	t.Run("refuses to hijack local account with colliding username or email", func(t *testing.T) {
+		local, err := s.Create(ctx, "localvictim", "victim@example.com", CreateUserOptions{
+			Password:  "secret123",
+			Activated: true,
+		})
+		require.NoError(t, err)
+
+		_, err = s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{
+			Login: "urn:idp:attacker:1",
+			Name:  local.Name,
+			Email: "attacker1@example.com",
+		}, activeSource.ID)
+		assert.True(t, IsErrUserAlreadyExist(err))
+
+		_, err = s.AuthenticateExternalAccount(ctx, &auth.ExternalAccount{
+			Login: "urn:idp:attacker:2",
+			Name:  "attacker2",
+			Email: local.Email,
+		}, activeSource.ID)
+		assert.True(t, IsErrEmailAlreadyUsed(err))
+	})
 }

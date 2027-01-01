@@ -62,7 +62,8 @@ type loginSource struct {
 }
 
 type getUserSignInResponse struct {
-	LoginSources []loginSource `json:"loginSources"`
+	LoginSources     []loginSource `json:"loginSources"`
+	SAMLLoginSources []loginSource `json:"samlLoginSources"`
 }
 
 type getUserSignUpResponse struct {
@@ -173,10 +174,19 @@ func getUserSignIn(logger *logx.Logger, r *http.Request) (statusCode int, resp *
 		return http.StatusInternalServerError, nil, errors.Wrap(err, "list activated login sources")
 	}
 	loginSources := make([]loginSource, 0, len(sources))
+	samlLoginSources := make([]loginSource, 0)
 	for _, s := range sources {
-		loginSources = append(loginSources, loginSource{ID: s.ID, Name: s.Name, IsDefault: s.IsDefault})
+		item := loginSource{ID: s.ID, Name: s.Name, IsDefault: s.IsDefault}
+		if s.IsSAML() {
+			samlLoginSources = append(samlLoginSources, item)
+			continue
+		}
+		loginSources = append(loginSources, item)
 	}
-	return http.StatusOK, &getUserSignInResponse{LoginSources: loginSources}, nil
+	return http.StatusOK, &getUserSignInResponse{
+		LoginSources:     loginSources,
+		SAMLLoginSources: samlLoginSources,
+	}, nil
 }
 
 type userSignInRequest struct {

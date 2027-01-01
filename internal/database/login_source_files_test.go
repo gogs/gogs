@@ -1,12 +1,16 @@
 package database
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"unknwon.dev/x/logx"
 
+	"gogs.io/gogs/internal/auth"
 	"gogs.io/gogs/internal/errx"
 )
 
@@ -80,4 +84,48 @@ func TestLoginSourceFiles_Update(t *testing.T) {
 
 	assert.True(t, store.sources[1].IsActived)
 	assert.True(t, store.sources[1].IsDefault)
+}
+
+func TestLoadLoginSourceFiles_SAML(t *testing.T) {
+	dir := t.TempDir()
+	confBody := `id = 201
+type = saml
+name = Corp SAML
+is_activated = true
+is_default = false
+
+[config]
+idp_metadata_url = https://idp.example.com/metadata.xml
+service_provider_issuer = https://gogs.example.com/saml
+login_attribute = uid
+username_attribute = username
+email_attribute = mail
+full_name_attribute = displayName
+admin_attribute = groups
+admin_value = gogs-admins
+skip_verify = true
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "saml.conf"), []byte(confBody), 0o600))
+
+	store, err := loadLoginSourceFiles(logx.NewNoopLogger(), dir, time.Now)
+	require.NoError(t, err)
+	require.Equal(t, 1, store.Len())
+
+	src, err := store.GetByID(201)
+	require.NoError(t, err)
+	assert.Equal(t, auth.SAML, src.Type)
+	assert.Equal(t, "Corp SAML", src.Name)
+	assert.True(t, src.IsActived)
+	assert.True(t, src.IsSAML())
+
+	cfg := src.SAML()
+	assert.Equal(t, "https://idp.example.com/metadata.xml", cfg.IDPMetadataURL)
+	assert.Equal(t, "https://gogs.example.com/saml", cfg.ServiceProviderIssuer)
+	assert.Equal(t, "uid", cfg.LoginAttribute)
+	assert.Equal(t, "username", cfg.UsernameAttribute)
+	assert.Equal(t, "mail", cfg.EmailAttribute)
+	assert.Equal(t, "displayName", cfg.FullNameAttribute)
+	assert.Equal(t, "groups", cfg.AdminAttribute)
+	assert.Equal(t, "gogs-admins", cfg.AdminValue)
+	assert.True(t, cfg.SkipVerify)
 }

@@ -4,7 +4,7 @@ description: "Integrate with your existing IAM system"
 icon: "key"
 ---
 
-Gogs supports authentication through various external sources. Currently supported backends are **LDAP**, **SMTP**, **PAM**, and **HTTP header**. Authentication sources can be configured in two ways:
+Gogs supports authentication through various external sources. Currently supported backends are **LDAP**, **SAML 2.0**, **SMTP**, **PAM**, and **HTTP header**. Authentication sources can be configured in two ways:
 
 - **Admin Panel**: Navigate to **Admin Panel > Authentication Sources**
 - **Configuration files**: Place `.conf` files in the `custom/conf/auth.d/` directory. Each file describes one source using INI format. Files are loaded once at startup and keyed by `id`. See the "Configuration file" subsection under each backend below for examples.
@@ -193,6 +193,59 @@ It is possible to use either Bind DN or Simple Auth with FreeIPA. The examples b
     More precisely, Gogs maps the login name onto the user's "Authentication Login Name", which administrators can edit on the user's **Edit Account** page.
   </Accordion>
 </AccordionGroup>
+
+## SAML 2.0
+
+Gogs can act as a SAML 2.0 Service Provider (SP) to authenticate users against external Identity Providers (IdPs) such as Okta, Microsoft Entra ID, Keycloak, Google Workspace, or Authentik.
+
+Once a SAML 2.0 authentication source is saved, Gogs exposes two Service Provider endpoints for that source (also shown directly on the source's edit page in the Admin Panel):
+
+- **SP Metadata URL**: `<EXTERNAL_URL>/user/saml/<source_id>/metadata`
+- **Assertion Consumer Service (ACS) URL**: `<EXTERNAL_URL>/user/saml/<source_id>/acs`
+
+Configure the following fields:
+
+| Field | Required | Description | Example |
+|---|---|---|---|
+| **Authentication Name** | Yes | Display name shown on the sign-in button (`Sign in with <Name>`). | `Corporate SSO` |
+| **IdP Metadata URL** | Yes | HTTP or HTTPS URL serving the IdP's SAML 2.0 metadata XML. | `https://idp.example.com/saml/metadata` |
+| **Email Attribute** | Yes | Assertion attribute containing the user's email address. | `mail` |
+| **SP Entity ID / Issuer** | No | Overrides the Service Provider Entity ID. Leave empty to default to the SP Metadata URL. | `https://git.example.com/user/saml/1/metadata` |
+| **SP Certificate (PEM)** | No | PEM-encoded X.509 certificate used to sign outgoing AuthnRequests and decrypt encrypted assertions. Requires **SP Private Key (PEM)**. | `-----BEGIN CERTIFICATE-----` |
+| **SP Private Key (PEM)** | No | PEM-encoded RSA or ECDSA private key paired with the SP certificate. | `-----BEGIN PRIVATE KEY-----` |
+| **Login ID Attribute** | No | Assertion attribute providing the stable external login identifier. Leave empty to fall back to the assertion Subject `NameID`. | `uid` |
+| **Username Attribute** | No | Assertion attribute used for the Gogs username on first sign-in. Leave empty to fall back to the login identifier or email local part. | `uid` |
+| **Full Name Attribute** | No | Assertion attribute containing the user's display full name. | `displayName` |
+| **Admin Group Attribute** | No | Multi-valued group or role attribute checked together with **Admin Group Value** to synchronize Gogs administrator privileges on sign-in. | `groups` |
+| **Admin Group Value** | No | Group or role value within **Admin Group Attribute** that grants Gogs administrator status. | `gogs-admins` |
+| **Skip TLS Verify** | No | Disables TLS certificate verification when fetching the **IdP Metadata URL**. | -- |
+
+### Configuration file
+
+```ini
+# This is an example of SAML 2.0 authentication
+#
+id           = 105
+type         = saml
+name         = Corporate SSO
+is_activated = true
+
+[config]
+idp_metadata_url             = https://idp.example.com/saml/metadata
+# Leave empty to default to Gogs' SAML metadata URL for this source
+service_provider_issuer      =
+service_provider_certificate =
+service_provider_private_key =
+# Leave empty to fall back to the assertion Subject NameID
+login_attribute              = uid
+# Leave empty to fall back to the login or email local part
+username_attribute           = uid
+email_attribute              = mail
+full_name_attribute          = displayName
+admin_attribute              =
+admin_value                  =
+skip_verify                  = false
+```
 
 ## PAM
 

@@ -229,6 +229,9 @@ func newCrossOriginProtection() (flamego.Handler, error) {
 		}
 	}
 	p.AddInsecureBypassPattern("/api/v1/")
+	// SAML 2.0 HTTP-POST assertions are submitted cross-site from the Identity
+	// Provider to the Service Provider's Assertion Consumer Service endpoint.
+	p.AddInsecureBypassPattern("POST /user/saml/{sourceID}/acs")
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := p.Check(r); err != nil {
 			http.Error(w, "Cross-origin request denied", http.StatusForbidden)
@@ -472,6 +475,7 @@ func newRoutingHandler(logger *logx.Logger, localizer, sessioner, authenticate f
 		f.Get("/{username}.keys", requireViewAccess, getUserPublicKeys)
 		f.Any("/user/activate_email", activateEmail)
 		f.Get("/user/email2user", email2User)
+		mountSAMLRoutes(f)
 		f.Group("/{owner}/{repo}", func() {
 			f.Get("", serveGoGet, webApp.ServeHTTP)
 			f.Get("/archive/{**}", requireViewAccess, withRepoContext, getRepoArchive)

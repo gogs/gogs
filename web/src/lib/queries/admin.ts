@@ -344,6 +344,7 @@ export const AUTH_SOURCE_TYPES = [
   { type: 5, name: "LDAP (simple auth)" },
   { type: 3, name: "SMTP" },
   { type: 4, name: "PAM" },
+  { type: 7, name: "SAML 2.0" },
 ] as const;
 
 export const LDAP_SECURITY_PROTOCOLS = [
@@ -399,12 +400,25 @@ export interface AdminAuthSourceConfig {
   allowedDomains: string;
   tls: boolean;
   pamServiceName: string;
+  idpMetadataURL: string;
+  serviceProviderIssuer: string;
+  serviceProviderCertificate: string;
+  loginAttribute: string;
+  usernameAttribute: string;
+  emailAttribute: string;
+  fullNameAttribute: string;
+  adminAttribute: string;
+  adminValue: string;
   skipVerify: boolean;
 }
 
 export interface AdminAuthSourceDetail extends AdminAuthSource, AdminAuthSourceConfig {
   // The bind password itself is never sent back.
   hasBindPassword: boolean;
+  // The service provider signing private key itself is never sent back.
+  hasServiceProviderPrivateKey: boolean;
+  samlMetadataURL?: string;
+  samlACSURL?: string;
 }
 
 export function fetchAdminAuthSource(id: number) {
@@ -419,6 +433,8 @@ export interface AdminAuthSourceForm extends AdminAuthSourceConfig {
   isDefault: boolean;
   // Left unchanged when empty on update.
   bindPassword: string;
+  // Left unchanged when empty on update while serviceProviderCertificate is set.
+  serviceProviderPrivateKey: string;
 }
 
 export function createAdminAuthSource(form: AdminAuthSourceForm) {

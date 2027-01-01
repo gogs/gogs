@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"gogs.io/gogs/internal/auth"
 	"gogs.io/gogs/internal/auth/ldap"
 	"gogs.io/gogs/internal/auth/pam"
+	"gogs.io/gogs/internal/auth/saml"
 	"gogs.io/gogs/internal/auth/smtp"
 	"gogs.io/gogs/internal/database"
 	"gogs.io/gogs/internal/i18n"
@@ -105,7 +107,18 @@ type adminAuthSourceConfig struct {
 	// PAM.
 	PAMServiceName string `json:"pamServiceName"`
 
-	// SkipVerify applies to LDAP over TLS and SMTP.
+	// SAML 2.0.
+	IDPMetadataURL             string `json:"idpMetadataURL"`
+	ServiceProviderIssuer      string `json:"serviceProviderIssuer"`
+	ServiceProviderCertificate string `json:"serviceProviderCertificate"`
+	LoginAttribute             string `json:"loginAttribute"`
+	UsernameAttribute          string `json:"usernameAttribute"`
+	EmailAttribute             string `json:"emailAttribute"`
+	FullNameAttribute          string `json:"fullNameAttribute"`
+	AdminAttribute             string `json:"adminAttribute"`
+	AdminValue                 string `json:"adminValue"`
+
+	// SkipVerify applies to LDAP over TLS, SMTP, and SAML over HTTPS.
 	SkipVerify bool `json:"skipVerify"`
 }
 
@@ -115,6 +128,13 @@ type adminAuthSourceDetail struct {
 	// HasBindPassword is true when an LDAP source has a bind password. The
 	// password itself is never sent back.
 	HasBindPassword bool `json:"hasBindPassword"`
+	// HasServiceProviderPrivateKey is true when a SAML source has a service
+	// provider signing private key. The private key itself is never sent back.
+	HasServiceProviderPrivateKey bool `json:"hasServiceProviderPrivateKey"`
+	// SAMLMetadataURL and SAMLACSURL expose the Service Provider endpoints for
+	// SAML sources so administrators can register them in their IdP.
+	SAMLMetadataURL string `json:"samlMetadataURL,omitempty"`
+	SAMLACSURL      string `json:"samlACSURL,omitempty"`
 }
 
 func getAdminAuthSource(target *adminTargetAuthSource) (statusCode int, resp *adminAuthSourceDetail, err error) {
@@ -141,6 +161,23 @@ func getAdminAuthSource(target *adminTargetAuthSource) (statusCode int, resp *ad
 		cfg.AllowedDomains, cfg.TLS, cfg.SkipVerify = m.AllowedDomains, m.TLS, m.SkipVerify
 	case s.IsPAM():
 		cfg.PAMServiceName = s.PAM().ServiceName
+	case s.IsSAML():
+		sm := s.SAML()
+		cfg.IDPMetadataURL = sm.IDPMetadataURL
+		cfg.ServiceProviderIssuer = sm.ServiceProviderIssuer
+		cfg.ServiceProviderCertificate = sm.ServiceProviderCertificate
+		cfg.LoginAttribute = sm.LoginAttribute
+		cfg.UsernameAttribute = sm.UsernameAttribute
+		cfg.EmailAttribute = sm.EmailAttribute
+		cfg.FullNameAttribute = sm.FullNameAttribute
+		cfg.AdminAttribute = sm.AdminAttribute
+		cfg.AdminValue = sm.AdminValue
+		cfg.SkipVerify = sm.SkipVerify
+		d.HasServiceProviderPrivateKey = strings.TrimSpace(sm.ServiceProviderPrivateKey) != ""
+		if metadataURL, acsURL, urlErr := samlEndpointURLs(s.ID); urlErr == nil {
+			d.SAMLMetadataURL = metadataURL.String()
+			d.SAMLACSURL = acsURL.String()
+		}
 	}
 	return http.StatusOK, d, nil
 }
@@ -154,15 +191,53 @@ type adminAuthSourceRequest struct {
 	IsDefault      bool      `json:"isDefault"`
 	// BindPassword of an LDAP source is left unchanged when empty on update.
 	BindPassword string `json:"bindPassword"`
+	// ServiceProviderPrivateKey of a SAML source is left unchanged when empty on
+	// update while ServiceProviderCertificate remains set, and cleared when
+	// ServiceProviderCertificate is cleared.
+	ServiceProviderPrivateKey string `json:"serviceProviderPrivateKey"`
+}
+
+func resolveSAMLServiceProviderPrivateKey(existing *database.LoginSource, req *adminAuthSourceRequest) string {
+	if strings.TrimSpace(req.ServiceProviderCertificate) == "" {
+		return strings.TrimSpace(req.ServiceProviderPrivateKey)
+	}
+	if strings.TrimSpace(req.ServiceProviderPrivateKey) != "" {
+		return req.ServiceProviderPrivateKey
+	}
+	if existing != nil && existing.IsSAML() {
+		return existing.SAML().ServiceProviderPrivateKey
+	}
+	return ""
+}
+
+func buildSAMLConfigFromRequest(req *adminAuthSourceRequest, serviceProviderPrivateKey string) *saml.Config {
+	return &saml.Config{
+		IDPMetadataURL:             strings.TrimSpace(req.IDPMetadataURL),
+		ServiceProviderIssuer:      strings.TrimSpace(req.ServiceProviderIssuer),
+		ServiceProviderCertificate: strings.TrimSpace(req.ServiceProviderCertificate),
+		ServiceProviderPrivateKey:  strings.TrimSpace(serviceProviderPrivateKey),
+		LoginAttribute:             strings.TrimSpace(req.LoginAttribute),
+		UsernameAttribute:          strings.TrimSpace(req.UsernameAttribute),
+		EmailAttribute:             strings.TrimSpace(req.EmailAttribute),
+		FullNameAttribute:          strings.TrimSpace(req.FullNameAttribute),
+		AdminAttribute:             strings.TrimSpace(req.AdminAttribute),
+		AdminValue:                 strings.TrimSpace(req.AdminValue),
+		SkipVerify:                 req.SkipVerify,
+	}
 }
 
 // checkAdminAuthSource returns the field errors of the settings a source of
 // the type needs.
-func checkAdminAuthSource(l i18n.Locale, typ auth.Type, req *adminAuthSourceRequest) fieldErrors {
+func checkAdminAuthSource(l i18n.Locale, typ auth.Type, req *adminAuthSourceRequest, samlPrivateKey string) fieldErrors {
 	fields := fieldErrors{}
 	fail := func(field, labelKey, suffixKey string) {
 		if _, ok := fields[field]; !ok {
 			msg := l.Tr(labelKey) + l.Tr(suffixKey)
+			fields[field] = &msg
+		}
+	}
+	failMsg := func(field, msg string) {
+		if _, ok := fields[field]; !ok {
 			fields[field] = &msg
 		}
 	}
@@ -199,6 +274,42 @@ func checkAdminAuthSource(l i18n.Locale, typ auth.Type, req *adminAuthSourceRequ
 		requirePort("smtpPort", "admin::auths.smtpport", req.SMTPPort)
 	case auth.PAM:
 		require("pamServiceName", "admin::auths.pam_service_name", req.PAMServiceName)
+	case auth.SAML:
+		rawMetadataURL := strings.TrimSpace(req.IDPMetadataURL)
+		if rawMetadataURL == "" {
+			fail("idpMetadataURL", "admin::auths.saml_idp_metadata_url", "form::require_error")
+		} else if parsed, err := url.Parse(rawMetadataURL); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			fail("idpMetadataURL", "admin::auths.saml_idp_metadata_url", "form::url_error")
+		}
+		require("emailAttribute", "admin::auths.attribute_mail", req.EmailAttribute)
+		if strings.TrimSpace(req.AdminValue) != "" && strings.TrimSpace(req.AdminAttribute) == "" {
+			fail("adminAttribute", "admin::auths.saml_admin_attribute", "form::require_error")
+		}
+		if strings.TrimSpace(req.AdminAttribute) != "" && strings.TrimSpace(req.AdminValue) == "" {
+			fail("adminValue", "admin::auths.saml_admin_value", "form::require_error")
+		}
+		cfg := buildSAMLConfigFromRequest(req, samlPrivateKey)
+		if err := cfg.Validate(); err != nil {
+			var ve *saml.ValidationError
+			if errors.As(err, &ve) {
+				switch ve.Field {
+				case "serviceProviderCertificate":
+					if strings.TrimSpace(cfg.ServiceProviderCertificate) == "" {
+						fail("serviceProviderCertificate", "admin::auths.saml_sp_certificate", "form::require_error")
+					} else {
+						failMsg("serviceProviderCertificate", l.Tr("admin::auths.saml_sp_keypair_invalid"))
+					}
+				case "serviceProviderPrivateKey":
+					if strings.TrimSpace(cfg.ServiceProviderPrivateKey) == "" {
+						fail("serviceProviderPrivateKey", "admin::auths.saml_sp_private_key", "form::require_error")
+					} else {
+						failMsg("serviceProviderPrivateKey", l.Tr("admin::auths.saml_sp_keypair_invalid"))
+					}
+				default:
+					failMsg(ve.Field, ve.Error())
+				}
+			}
+		}
 	}
 	if len(fields) == 0 {
 		return nil
@@ -207,8 +318,9 @@ func checkAdminAuthSource(l i18n.Locale, typ auth.Type, req *adminAuthSourceRequ
 }
 
 // adminAuthSourceProvider builds the provider of a source of the type from
-// the request. bindPassword is the LDAP bind password to keep.
-func adminAuthSourceProvider(typ auth.Type, req *adminAuthSourceRequest, bindPassword string) auth.Provider {
+// the request. bindPassword is the LDAP bind password to keep; samlPrivateKey
+// is the SAML service provider private key to keep.
+func adminAuthSourceProvider(typ auth.Type, req *adminAuthSourceRequest, bindPassword, samlPrivateKey string) auth.Provider {
 	switch typ {
 	case auth.LDAP, auth.DLDAP:
 		// Only a source that binds with a DN uses a bind password.
@@ -248,6 +360,8 @@ func adminAuthSourceProvider(typ auth.Type, req *adminAuthSourceRequest, bindPas
 		})
 	case auth.PAM:
 		return pam.NewProvider(&pam.Config{ServiceName: req.PAMServiceName})
+	case auth.SAML:
+		return saml.NewProvider(buildSAMLConfigFromRequest(req, samlPrivateKey))
 	}
 	return nil
 }
@@ -275,11 +389,12 @@ type adminAuthSourceCreated struct {
 
 func postAdminAuthSource(c flamego.Context, logger *logx.Logger, l i18n.Locale, admin *database.User, req adminAuthSourceRequest) (statusCode int, resp any, err error) {
 	ctx := c.Request().Context()
-	if adminAuthSourceProvider(req.Type, &req, "") == nil {
+	if adminAuthSourceProvider(req.Type, &req, "", "") == nil {
 		msg := l.Tr("admin::auths.auth_type") + l.Tr("form::require_error")
 		return http.StatusBadRequest, &bindingErrorResponse{Fields: fieldErrors{"type": &msg}}, nil
 	}
-	if fields := checkAdminAuthSource(l, req.Type, &req); fields != nil {
+	samlPrivateKey := resolveSAMLServiceProviderPrivateKey(nil, &req)
+	if fields := checkAdminAuthSource(l, req.Type, &req, samlPrivateKey); fields != nil {
 		return http.StatusBadRequest, &bindingErrorResponse{Fields: fields}, nil
 	}
 	// Sources loaded from files are not in the database, so creating checks
@@ -292,7 +407,7 @@ func postAdminAuthSource(c flamego.Context, logger *logx.Logger, l i18n.Locale, 
 		return http.StatusUnprocessableEntity, &bindingErrorResponse{Fields: fields}, nil
 	}
 
-	provider := adminAuthSourceProvider(req.Type, &req, req.BindPassword)
+	provider := adminAuthSourceProvider(req.Type, &req, req.BindPassword, samlPrivateKey)
 	source, err := database.Handle.LoginSources().Create(ctx, database.CreateLoginSourceOptions{
 		Type:      req.Type,
 		Name:      req.AuthSourceName,
@@ -343,7 +458,8 @@ func withAdminTargetAuthSource(c flamego.Context, logger *logx.Logger) {
 func patchAdminAuthSource(c flamego.Context, logger *logx.Logger, l i18n.Locale, admin *database.User, target *adminTargetAuthSource, req adminAuthSourceRequest) (statusCode int, resp any, err error) {
 	ctx := c.Request().Context()
 	source := target.LoginSource
-	if fields := checkAdminAuthSource(l, source.Type, &req); fields != nil {
+	samlPrivateKey := resolveSAMLServiceProviderPrivateKey(source, &req)
+	if fields := checkAdminAuthSource(l, source.Type, &req, samlPrivateKey); fields != nil {
 		return http.StatusBadRequest, &bindingErrorResponse{Fields: fields}, nil
 	}
 	fields, err := adminAuthSourceNameTaken(c, l, source.ID, req.AuthSourceName)
@@ -362,7 +478,7 @@ func patchAdminAuthSource(c flamego.Context, logger *logx.Logger, l i18n.Locale,
 	source.Name = req.AuthSourceName
 	source.IsActived = req.IsActive
 	source.IsDefault = req.IsDefault
-	source.Provider = adminAuthSourceProvider(source.Type, &req, bindPassword)
+	source.Provider = adminAuthSourceProvider(source.Type, &req, bindPassword, samlPrivateKey)
 	if err = database.Handle.LoginSources().Save(ctx, source); err != nil {
 		logger.Error("Failed to save login source", "loginSourceID", source.ID, "error", err)
 		return http.StatusInternalServerError, nil, errors.Wrap(err, "save login source")

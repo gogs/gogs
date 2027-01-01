@@ -154,6 +154,109 @@ func (s *UsersStore) Authenticate(ctx context.Context, logger *logx.Logger, logi
 	)
 }
 
+// AuthenticateExternalAccount resolves or provisions the user bound to the
+// given external login source and pre-verified external account (for example,
+// from a signed SAML 2.0 assertion).
+//
+// Existing users are matched strictly by (login_source, login_name) so an
+// assertion cannot take over a local account or an account bound to another
+// authentication source that shares the same username or email address.
+func (s *UsersStore) AuthenticateExternalAccount(ctx context.Context, extAccount *auth.ExternalAccount, loginSourceID int64) (*User, error) {
+	if loginSourceID <= 0 {
+		return nil, errors.Errorf("invalid login source ID %d", loginSourceID)
+	}
+	if extAccount == nil || strings.TrimSpace(extAccount.Login) == "" {
+		return nil, auth.ErrBadCredentials{Args: map[string]any{"login": ""}}
+	}
+
+	source, err := newLoginSourcesStore(s.db, loadedLoginSourceFilesStore).GetByID(ctx, loginSourceID)
+	if err != nil {
+		return nil, errors.Wrap(err, "get login source")
+	}
+	if !source.IsActived {
+		return nil, errors.Errorf("login source %d is not activated", source.ID)
+	}
+
+	findBoundUser := func() (*User, error) {
+		user := new(User)
+		err := s.db.WithContext(ctx).
+			Where("login_source = ? AND login_name = ?", loginSourceID, extAccount.Login).
+			First(user).
+			Error
+		if err != nil {
+			return nil, err
+		}
+		if user.IsOrganization() {
+			return nil, auth.ErrBadCredentials{Args: map[string]any{"login": extAccount.Login, "userID": user.ID}}
+		}
+		return user, nil
+	}
+
+	syncBoundUser := func(user *User) (*User, error) {
+		updates := make(map[string]any)
+
+		if fullName := strx.Truncate(strings.TrimSpace(extAccount.FullName), 255); fullName != "" && fullName != user.FullName {
+			updates["full_name"] = fullName
+			user.FullName = fullName
+		}
+
+		if newEmail := strings.ToLower(strings.TrimSpace(extAccount.Email)); newEmail != "" && newEmail != user.Email {
+			owner, emailErr := s.GetByEmail(ctx, newEmail)
+			if emailErr == nil && owner.ID != user.ID {
+				return nil, ErrEmailAlreadyUsed{args: errx.Args{"email": newEmail}}
+			} else if emailErr != nil && !IsErrUserNotExist(emailErr) {
+				return nil, errors.Wrap(emailErr, "check email")
+			}
+			updates["email"] = newEmail
+			user.Email = newEmail
+		}
+
+		if extAccount.SyncAdmin && user.IsAdmin != extAccount.Admin {
+			updates["is_admin"] = extAccount.Admin
+			user.IsAdmin = extAccount.Admin
+		}
+
+		if len(updates) > 0 {
+			updates["updated_unix"] = s.db.NowFunc().Unix()
+			if err := s.db.WithContext(ctx).Model(&User{}).Where("id = ?", user.ID).Updates(updates).Error; err != nil {
+				return nil, errors.Wrap(err, "sync external account")
+			}
+		}
+		return user, nil
+	}
+
+	user, err := findBoundUser()
+	if err == nil {
+		return syncBoundUser(user)
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errors.Wrap(err, "get user by login source")
+	}
+
+	created, createErr := s.Create(ctx, extAccount.Name, extAccount.Email,
+		CreateUserOptions{
+			FullName:    extAccount.FullName,
+			LoginSource: loginSourceID,
+			LoginName:   extAccount.Login,
+			Location:    extAccount.Location,
+			Website:     extAccount.Website,
+			Activated:   true,
+			Admin:       extAccount.Admin,
+		},
+	)
+	if createErr == nil {
+		return created, nil
+	}
+	if IsErrUserAlreadyExist(createErr) || IsErrEmailAlreadyUsed(createErr) {
+		// Re-query once in case a concurrent sign-in for the same external
+		// identity provisioned the row between findBoundUser and Create.
+		if raced, err := findBoundUser(); err == nil {
+			return raced, nil
+		}
+	}
+	return nil, createErr
+}
+
 // ChangeUsername changes the username of the given user and updates all
 // references to the old username. It returns ErrNameNotAllowed if the given
 // name or pattern of the name is not allowed as a username, or

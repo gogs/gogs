@@ -1,0 +1,22 @@
+# This is an example of SAML 2.0 authentication
+#
+id           = 105
+type         = saml
+name         = Corporate SSO
+is_activated = true
+
+[config]
+idp_metadata_url             = https://idp.example.com/saml/metadata
+# Leave empty to default to Gogs' SAML metadata URL for this source
+service_provider_issuer      =
+service_provider_certificate =
+service_provider_private_key =
+# Leave empty to fall back to the assertion Subject NameID
+login_attribute              = uid
+# Leave empty to fall back to the login or email local part
+username_attribute           = uid
+email_attribute              = mail
+full_name_attribute          = displayName
+admin_attribute              =
+admin_value                  =
+skip_verify                  = false
