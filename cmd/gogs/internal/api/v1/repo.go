@@ -355,7 +355,11 @@ func migrate(c *apiContext, f migrateRepoRequest) {
 		if database.IsErrReachLimitOfRepo(err) {
 			c.ErrorStatus(http.StatusUnprocessableEntity, err)
 		} else {
-			c.Error(errors.New(database.HandleMirrorCredentials(err.Error(), true)), "migrate repository")
+			reason := database.HandleMirrorCredentials(err.Error(), true)
+			if database.IsMirrorTLSVerificationError(err) {
+				reason += " " + database.MigrationCertificateHint
+			}
+			c.Error(errors.New(reason), "migrate repository")
 		}
 		return
 	}

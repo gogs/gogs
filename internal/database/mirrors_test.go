@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -295,4 +296,49 @@ func TestRemoteDefaultBranch(t *testing.T) {
 	got, err := remoteDefaultBranch(time.Minute, source)
 	require.NoError(t, err)
 	assert.Equal(t, "release/v1", got)
+}
+
+func TestIsMirrorTLSVerificationError(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			name: "libcurl issuer not recognized",
+			err:  errors.New("fatal: unable to access 'https://example.com/repo.git/': Peer's Certificate issuer is not recognized."),
+			want: true,
+		},
+		{
+			name: "cannot authenticate known ca",
+			err:  errors.New("fatal: unable to access 'https://example.com/repo.git/': Peer certificate cannot be authenticated with known CA certificates"),
+			want: true,
+		},
+		{
+			name: "go unknown authority",
+			err:  errors.New("x509: certificate signed by unknown authority"),
+			want: true,
+		},
+		{
+			name: "repository not found",
+			err:  errors.New("fatal: repository 'https://example.com/repo.git/' not found"),
+			want: false,
+		},
+		{
+			name: "nil error",
+			err:  nil,
+			want: false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.want, IsMirrorTLSVerificationError(test.err))
+		})
+	}
+}
+
+func TestHandleMirrorCredentialsStillMasksSecrets(t *testing.T) {
+	got := HandleMirrorCredentials("fatal: unable to access 'https://alice:secret@example.com/repo.git/': Peer's Certificate issuer is not recognized.", true)
+	assert.Contains(t, got, "https://<credentials>@example.com/repo.git/")
+	assert.NotContains(t, got, "secret")
 }
