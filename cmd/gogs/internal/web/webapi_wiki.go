@@ -9,12 +9,10 @@ import (
 	"github.com/flamego/flamego"
 	"unknwon.dev/x/logx"
 
-	"gogs.io/gogs/internal/conf"
 	"gogs.io/gogs/internal/database"
 	"gogs.io/gogs/internal/git"
 	"gogs.io/gogs/internal/i18n"
 	"gogs.io/gogs/internal/markup"
-	"gogs.io/gogs/internal/repox"
 )
 
 // withRepoWiki lets through the viewers who can read the wiki of the
@@ -100,11 +98,6 @@ func readWikiPage(c flamego.Context, commit *git.Commit, name string) ([]byte, b
 	return p, true, nil
 }
 
-type wikiCloneLinks struct {
-	HTTPS string `json:"https,omitempty"`
-	SSH   string `json:"ssh,omitempty"`
-}
-
 type wikiPageAuthor struct {
 	Name string    `json:"name"`
 	When time.Time `json:"when"`
@@ -122,7 +115,7 @@ type repoWikiResponse struct {
 	HasWiki        bool            `json:"hasWiki"`
 	Page           *wikiPage       `json:"page,omitempty"`
 	Pages          []string        `json:"pages,omitempty"`
-	CloneLinks     *wikiCloneLinks `json:"cloneLinks,omitempty"`
+	CloneLinks     *repoCloneLinks `json:"cloneLinks,omitempty"`
 	ViewerCanWrite bool            `json:"viewerCanWrite"`
 }
 
@@ -163,7 +156,6 @@ func getRepoWiki(c flamego.Context, logger *logx.Logger, repoCtx *repoContext) (
 		return http.StatusInternalServerError, nil, err
 	}
 
-	links := repox.NewCloneLink(repoCtx.Owner.Name, repo.Name, true)
 	resp.HasWiki = true
 	resp.Page = &wikiPage{
 		Name:   name,
@@ -171,13 +163,7 @@ func getRepoWiki(c flamego.Context, logger *logx.Logger, repoCtx *repoContext) (
 		Author: wikiPageAuthor{Name: commits[0].Author.Name, When: commits[0].Author.When},
 	}
 	resp.Pages = pages
-	resp.CloneLinks = &wikiCloneLinks{}
-	if !conf.Repository.DisableHTTPGit {
-		resp.CloneLinks.HTTPS = links.HTTPS
-	}
-	if !conf.SSH.Disabled {
-		resp.CloneLinks.SSH = links.SSH
-	}
+	resp.CloneLinks = repoCloneLinksOf(repoCtx.Owner.Name, repo, true)
 	return http.StatusOK, resp, nil
 }
 

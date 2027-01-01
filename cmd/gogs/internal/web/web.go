@@ -42,6 +42,7 @@ import (
 	"gogs.io/gogs/internal/database"
 	"gogs.io/gogs/internal/email"
 	"gogs.io/gogs/internal/git"
+	"gogs.io/gogs/internal/gitdaemon"
 	"gogs.io/gogs/internal/i18n"
 	"gogs.io/gogs/internal/lfsx"
 	"gogs.io/gogs/internal/markup"
@@ -57,7 +58,7 @@ import (
 // override, and stops it when the context is done. Once logging is configured,
 // it reports a failure through the configured logger and exits.
 func Run(ctx gocontext.Context, logger *logx.Logger, configPath string, portOverride int) (err error) {
-	configured, err := initServices(logger, configPath)
+	configured, err := initServices(ctx, logger, configPath)
 	if configured == nil {
 		return errors.Wrap(err, "initialize application")
 	}
@@ -719,7 +720,7 @@ func healthCheck(w http.ResponseWriter, r *http.Request) {
 // initServices returns the logger built from the loaded configuration, which
 // replaces the given console logger. It also returns that logger with errors
 // that happen after logging is configured.
-func initServices(logger *logx.Logger, customConf string) (*logx.Logger, error) {
+func initServices(ctx gocontext.Context, logger *logx.Logger, customConf string) (*logx.Logger, error) {
 	err := conf.Init(logger, customConf)
 	if err != nil {
 		return nil, errors.Wrap(err, "init configuration")
@@ -777,6 +778,13 @@ func initServices(logger *logx.Logger, customConf string) (*logx.Logger, error) 
 		logger.Debug("SSH server cipher list", "serverCiphers", conf.SSH.ServerCiphers)
 		logger.Debug("SSH server MAC list", "serverMACs", conf.SSH.ServerMACs)
 		logger.Debug("SSH server algorithms", "serverAlgorithms", conf.SSH.ServerAlgorithms)
+	}
+
+	if conf.GitServer.StartBuiltinServer {
+		if err := gitdaemon.Listen(ctx, logger.Scoped("gitdaemon"), conf.GitServer); err != nil {
+			return logger, errors.Wrap(err, "start builtin Git protocol server")
+		}
+		logger.Info("Builtin Git protocol server started", "listenHost", conf.GitServer.ListenHost, "listenPort", conf.GitServer.ListenPort)
 	}
 
 	if conf.SSH.RewriteAuthorizedKeysAtStart {

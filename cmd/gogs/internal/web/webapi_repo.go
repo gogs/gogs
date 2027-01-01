@@ -103,7 +103,7 @@ func getRepoHeader(c flamego.Context, logger *logx.Logger, repoCtx *repoContext)
 	}
 	if repoCtx.Viewer.CanRead() {
 		resp.DefaultBranch = repo.DefaultBranch
-		resp.CloneLinks = repoCloneLinksOf(owner.Name, repo.Name, false)
+		resp.CloneLinks = repoCloneLinksOf(owner.Name, repo, false)
 		resp.ExternalTrackerURL = repo.ExternalTrackerLink()
 		resp.ExternalWikiURL = repo.ExternalWikiLink()
 

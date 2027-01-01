@@ -329,6 +329,20 @@ func getAdminConfig(l i18n.Locale) (statusCode int, resp *adminConfig, err error
 	}
 	sections = append(sections, ssh)
 
+	gitServer := r.section("git-server", "admin::config.git_server_config", rows(r.flag("admin::config.git_server.enabled", conf.GitServer.Enabled)))
+	if conf.GitServer.Enabled {
+		gitServer.Groups[0] = append(gitServer.Groups[0],
+			r.code("admin::config.git_server.domain", conf.GitServer.Domain),
+			r.code("admin::config.git_server.port", conf.GitServer.Port),
+		)
+		gitServer.Groups = append(gitServer.Groups, rows(
+			r.flag("admin::config.git_server.start_builtin_server", conf.GitServer.StartBuiltinServer),
+			r.code("admin::config.git_server.listen_host", conf.GitServer.ListenHost),
+			r.code("admin::config.git_server.listen_port", conf.GitServer.ListenPort),
+		))
+	}
+	sections = append(sections, gitServer)
+
 	repo := conf.Repository
 	sections = append(sections, r.section("repository", "admin::config.repo_config",
 		rows(

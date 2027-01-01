@@ -45,6 +45,18 @@ func SetMockSSH(t *testing.T, opts SSHOpts) {
 	})
 }
 
+var mockGitServer sync.Mutex
+
+func SetMockGitServer(t *testing.T, opts GitServerOpts) {
+	mockGitServer.Lock()
+	before := GitServer
+	GitServer = opts
+	t.Cleanup(func() {
+		GitServer = before
+		mockGitServer.Unlock()
+	})
+}
+
 var mockRepository sync.Mutex
 
 func SetMockRepository(t *testing.T, opts RepositoryOpts) {

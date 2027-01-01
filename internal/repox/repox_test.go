@@ -68,6 +68,54 @@ func TestNewCloneLink(t *testing.T) {
 		}
 		assert.Equal(t, want, got)
 	})
+
+	t.Run("git protocol default port", func(t *testing.T) {
+		conf.SetMockSSH(t,
+			conf.SSHOpts{
+				Domain: "example.com",
+				Port:   22,
+			},
+		)
+		conf.SetMockGitServer(t,
+			conf.GitServerOpts{
+				Enabled: true,
+				Domain:  "example.com",
+				Port:    9418,
+			},
+		)
+
+		got := NewCloneLink("alice", "example", false)
+		want := &CloneLink{
+			SSH:   "git@example.com:alice/example.git",
+			HTTPS: "https://example.com/alice/example.git",
+			Git:   "git://example.com/alice/example.git",
+		}
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("git protocol custom port", func(t *testing.T) {
+		conf.SetMockSSH(t,
+			conf.SSHOpts{
+				Domain: "example.com",
+				Port:   22,
+			},
+		)
+		conf.SetMockGitServer(t,
+			conf.GitServerOpts{
+				Enabled: true,
+				Domain:  "git.example.com",
+				Port:    19418,
+			},
+		)
+
+		got := NewCloneLink("alice", "example", true)
+		want := &CloneLink{
+			SSH:   "git@example.com:alice/example.wiki.git",
+			HTTPS: "https://example.com/alice/example.wiki.git",
+			Git:   "git://git.example.com:19418/alice/example.wiki.git",
+		}
+		assert.Equal(t, want, got)
+	})
 }
 
 func TestHTMLURL(t *testing.T) {

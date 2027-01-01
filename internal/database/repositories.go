@@ -561,6 +561,9 @@ func (r *Repository) cloneLink(isWiki bool) *repox.CloneLink {
 		cl.SSH = fmt.Sprintf("%s@%s:%s/%s.git", conf.App.RunUser, conf.SSH.Domain, r.Owner.Name, repoName)
 	}
 	cl.HTTPS = repox.HTTPSCloneURL(r.Owner.Name, repoName)
+	if conf.GitServer.Enabled {
+		cl.Git = repox.GitCloneURL(r.Owner.Name, repoName)
+	}
 	return cl
 }
 

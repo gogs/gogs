@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gogs.io/gogs/internal/api/v1types"
+	"gogs.io/gogs/internal/conf"
 	"gogs.io/gogs/internal/database"
 	"gogs.io/gogs/internal/git"
 	"gogs.io/gogs/internal/markup"
@@ -273,6 +274,10 @@ func toRepository(repo *database.Repository, perm, basePerm *v1types.RepositoryP
 
 func toRepositoryWithoutParent(repo *database.Repository, perm *v1types.RepositoryPermission) *v1types.Repository {
 	cloneLink := repo.CloneLink()
+	var gitURL string
+	if !repo.IsPrivate && !conf.Auth.RequireSigninView {
+		gitURL = cloneLink.Git
+	}
 	return &v1types.Repository{
 		ID:            repo.ID,
 		Owner:         toUser(repo.Owner),
@@ -287,6 +292,7 @@ func toRepositoryWithoutParent(repo *database.Repository, perm *v1types.Reposito
 		HTMLURL:       repo.HTMLURL(),
 		SSHURL:        cloneLink.SSH,
 		CloneURL:      cloneLink.HTTPS,
+		GitURL:        gitURL,
 		Website:       repo.Website,
 		Stars:         repo.NumStars,
 		Forks:         repo.NumForks,

@@ -186,7 +186,9 @@ export function RepoWiki({ owner, name, data }: { owner: string; name: string; d
         </article>
         <aside className="glass flex min-w-0 flex-col gap-6 max-md:border-t max-md:border-(--color-border) max-md:pt-6 glass-ui:self-start glass-ui:border glass-ui:p-4">
           <PageList owner={owner} name={name} pages={data.pages ?? []} current={page.name} />
-          {data.cloneLinks?.https || data.cloneLinks?.ssh ? <WikiCloneBox links={data.cloneLinks} /> : null}
+          {data.cloneLinks?.https || data.cloneLinks?.ssh || data.cloneLinks?.git ? (
+            <WikiCloneBox links={data.cloneLinks} />
+          ) : null}
         </aside>
       </div>
     </WikiLayout>

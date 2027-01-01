@@ -308,6 +308,18 @@ type SSHOpts struct {
 // SSH settings
 var SSH SSHOpts
 
+type GitServerOpts struct {
+	StartBuiltinServer bool   `ini:"START_GIT_SERVER"`
+	Enabled            bool   `ini:"ENABLE_GIT_PROTOCOL"`
+	Domain             string `ini:"GIT_DOMAIN"`
+	Port               int    `ini:"GIT_PORT"`
+	ListenHost         string `ini:"GIT_LISTEN_HOST"`
+	ListenPort         int    `ini:"GIT_LISTEN_PORT"`
+}
+
+// Git protocol server settings
+var GitServer GitServerOpts
+
 type RepositoryOpts struct {
 	Root                     string
 	ScriptType               string
