@@ -16,6 +16,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -45,6 +46,9 @@ var (
 	proxiedServerURL string
 	// sshPort is the port of the builtin SSH server of the server under test.
 	sshPort int
+	// gitPort is the port of the builtin Git protocol server of the server under
+	// test.
+	gitPort int
 	// serverConfigPath is the configuration file of the server under test.
 	serverConfigPath string
 	// sessions reads the sessions the server under test stores in files.
@@ -103,6 +107,10 @@ func run(m *testing.M, dir string) (int, error) {
 	if err != nil {
 		return 0, errors.Wrap(err, "find free SSH port")
 	}
+	gitPort, err = freePort()
+	if err != nil {
+		return 0, errors.Wrap(err, "find free Git protocol port")
+	}
 	dbName, dropDatabase, err := createPostgresDatabase()
 	if err != nil {
 		return 0, errors.Wrap(err, "create Postgres database")
@@ -114,6 +122,9 @@ func run(m *testing.M, dir string) (int, error) {
 	serverConfigPath = filepath.Join(dir, "app.ini")
 	if err = writeConfig(dir, serverConfigPath, fmt.Sprintf("http://localhost:%d/", port), port, sshPort, dbName, hex.EncodeToString(secretKey), false, conf.AntiBotVerificationAltcha); err != nil {
 		return 0, errors.Wrap(err, "write configuration")
+	}
+	if err = enableBuiltinGitServer(serverConfigPath, gitPort); err != nil {
+		return 0, errors.Wrap(err, "enable builtin Git protocol server")
 	}
 
 	// The server and this process resolve paths the same way, and neither
@@ -289,6 +300,20 @@ func startWebAppStub() (stop func(), _ error) {
 	})}
 	go func() { _ = server.Serve(l) }()
 	return func() { _ = server.Close() }, nil
+}
+
+func enableBuiltinGitServer(path string, port int) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	updated := strings.Replace(
+		string(raw),
+		"MINIMUM_KEY_SIZE_CHECK = true\n",
+		fmt.Sprintf("MINIMUM_KEY_SIZE_CHECK = true\nSTART_GIT_SERVER = true\nGIT_LISTEN_HOST = 127.0.0.1\nGIT_PORT = %d\n", port),
+		1,
+	)
+	return os.WriteFile(path, []byte(updated), 0o600)
 }
 
 func freePort() (int, error) {

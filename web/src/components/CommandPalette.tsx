@@ -689,6 +689,15 @@ function PaletteBody({
         run: copy(r.cloneLinks.ssh),
       });
     }
+    if (r.cloneLinks?.git) {
+      out.push({
+        key: "r-clone-git",
+        label: t("command_palette.copy_git"),
+        keywords: "git clone url",
+        icon: Copy,
+        run: copy(r.cloneLinks.git),
+      });
+    }
     if (ref !== undefined) {
       out.push({
         key: "r-zip",

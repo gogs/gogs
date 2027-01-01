@@ -27,18 +27,24 @@ import (
 type repoCloneLinks struct {
 	HTTPS string `json:"https,omitempty"`
 	SSH   string `json:"ssh,omitempty"`
+	Git   string `json:"git,omitempty"`
 }
 
 // repoCloneLinksOf returns the clone links of the repository for the
-// protocols the site serves.
-func repoCloneLinksOf(owner, repo string, isWiki bool) *repoCloneLinks {
-	links := repox.NewCloneLink(owner, repo, isWiki)
+// protocols the site serves. The unauthenticated git:// link is only exposed
+// when anonymous access is permitted.
+func repoCloneLinksOf(owner string, repo *database.Repository, isWiki bool) *repoCloneLinks {
+	links := repox.NewCloneLink(owner, repo.Name, isWiki)
 	resp := &repoCloneLinks{}
 	if !conf.Repository.DisableHTTPGit {
 		resp.HTTPS = links.HTTPS
 	}
 	if !conf.SSH.Disabled {
 		resp.SSH = links.SSH
+	}
+	canCloneGit := !conf.Auth.RequireSigninView && ((!isWiki && !repo.IsPrivate) || (isWiki && (!repo.IsPrivate || repo.CanGuestViewWiki())))
+	if canCloneGit && links.Git != "" {
+		resp.Git = links.Git
 	}
 	return resp
 }
@@ -190,7 +196,7 @@ func getRepoSrc(c flamego.Context, logger *logx.Logger, repoCtx *repoContext) (s
 			return http.StatusNotFound, nil, errors.New("repository is empty")
 		}
 		resp.Empty = true
-		resp.CloneLinks = repoCloneLinksOf(repoCtx.Owner.Name, repo.Name, false)
+		resp.CloneLinks = repoCloneLinksOf(repoCtx.Owner.Name, repo, false)
 		return http.StatusOK, resp, nil
 	}
 
@@ -282,7 +288,7 @@ func getRepoSrc(c flamego.Context, logger *logx.Logger, repoCtx *repoContext) (s
 		resp.Summary = &repoSrcSummary{
 			Description: repo.Description,
 			Website:     repo.Website,
-			CloneLinks:  repoCloneLinksOf(repoCtx.Owner.Name, repo.Name, false),
+			CloneLinks:  repoCloneLinksOf(repoCtx.Owner.Name, repo, false),
 		}
 		if resp.Summary.CommitCount, err = ref.Commit.CommitsCount(ctx); err != nil {
 			logger.Error("Failed to count commits", "repoID", repo.ID, "error", err)

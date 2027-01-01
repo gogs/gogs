@@ -1086,7 +1086,7 @@ export interface RepoWikiData {
   hasWiki: boolean;
   page?: RepoWikiPage;
   pages?: string[];
-  cloneLinks?: { https?: string; ssh?: string };
+  cloneLinks?: RepoCloneLinks;
   viewerCanWrite: boolean;
 }
 
@@ -1251,6 +1251,7 @@ export interface RepoCommitsData {
 export interface RepoCloneLinks {
   https?: string;
   ssh?: string;
+  git?: string;
 }
 
 export interface RepoEntryCommit {

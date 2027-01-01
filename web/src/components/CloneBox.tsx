@@ -29,6 +29,7 @@ export function CloneBox({
       ? [{ key: "https", label: links.https.startsWith("https:") ? "HTTPS" : "HTTP", url: links.https }]
       : []),
     ...(links.ssh ? [{ key: "ssh", label: "SSH", url: links.ssh }] : []),
+    ...(links.git ? [{ key: "git", label: "Git", url: links.git }] : []),
   ];
   const [selected, setSelected] = useState(() => {
     const stored = window.localStorage.getItem(PROTOCOL_KEY);

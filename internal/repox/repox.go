@@ -13,6 +13,7 @@ import (
 type CloneLink struct {
 	SSH   string
 	HTTPS string
+	Git   string
 }
 
 // NewCloneLink returns clone URLs using given owner and repository name.
@@ -28,12 +29,23 @@ func NewCloneLink(owner, repo string, isWiki bool) *CloneLink {
 		cl.SSH = fmt.Sprintf("%s@%s:%s/%s.git", conf.App.RunUser, conf.SSH.Domain, owner, repo)
 	}
 	cl.HTTPS = HTTPSCloneURL(owner, repo)
+	if conf.GitServer.Enabled {
+		cl.Git = GitCloneURL(owner, repo)
+	}
 	return cl
 }
 
 // HTTPSCloneURL returns HTTPS clone URL using given owner and repository name.
 func HTTPSCloneURL(owner, repo string) string {
 	return fmt.Sprintf("%s%s/%s.git", conf.Server.ExternalURL, owner, repo)
+}
+
+// GitCloneURL returns git:// clone URL using given owner and repository name.
+func GitCloneURL(owner, repo string) string {
+	if conf.GitServer.Port != 0 && conf.GitServer.Port != 9418 {
+		return fmt.Sprintf("git://%s:%d/%s/%s.git", conf.GitServer.Domain, conf.GitServer.Port, owner, repo)
+	}
+	return fmt.Sprintf("git://%s/%s/%s.git", conf.GitServer.Domain, owner, repo)
 }
 
 // HTMLURL returns HTML URL using given owner and repository name.

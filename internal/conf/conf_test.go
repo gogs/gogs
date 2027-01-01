@@ -43,6 +43,7 @@ func TestInitHelper(_ *testing.T) {
 		{"", &App},
 		{"server", &Server},
 		{"server", &SSH},
+		{"server", &GitServer},
 		{"repository", &Repository},
 		{"database", &Database},
 		{"security", &Security},

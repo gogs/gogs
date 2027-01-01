@@ -151,6 +151,17 @@ func Init(logger *logx.Logger, customConf string) error {
 		}
 	}
 
+	// ****************************************
+	// ----- Git protocol server settings -----
+	// ****************************************
+
+	if err = File.Section("server").MapTo(&GitServer); err != nil {
+		return errors.Wrap(err, "mapping Git protocol settings from [server] section")
+	}
+	if GitServer.StartBuiltinServer {
+		GitServer.Enabled = true
+	}
+
 	// *******************************
 	// ----- Repository settings -----
 	// *******************************

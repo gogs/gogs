@@ -930,7 +930,7 @@ function CloneMenu({ links, archiveLink }: { links: RepoSrcData["cloneLinks"]; a
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 p-3">
-        {links?.https || links?.ssh ? (
+        {links?.https || links?.ssh || links?.git ? (
           <section aria-labelledby="repo-clone-heading">
             <h2 id="repo-clone-heading" className="mb-2 text-sm font-semibold">
               {t("repo.clone_this_repo")}
@@ -1545,7 +1545,7 @@ function NotebookView({ notebook, rawURL }: { notebook: RepoNotebook; rawURL: st
 function EmptyRepo({ data }: { data: RepoSrcData }) {
   const { t } = useTranslation();
   const links = data.cloneLinks ?? {};
-  const [remote, setRemote] = useState(links.ssh ?? links.https ?? "");
+  const [remote, setRemote] = useState(links.ssh ?? links.https ?? links.git ?? "");
   if (!data.viewerCanWrite || data.isMirror) {
     return (
       <p className="glass rounded-md border border-(--color-border) px-4 py-10 text-center text-sm text-(--color-muted-foreground)">
