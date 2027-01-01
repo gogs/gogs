@@ -347,6 +347,10 @@
       "destination": "/asking/release-strategy"
     },
     {
+      "source": "/docs/installation/upgrade",
+      "destination": "/asking/release-strategy"
+    },
+    {
       "source": "/docs/features/webhook",
       "destination": "/advancing/webhooks"
     },
