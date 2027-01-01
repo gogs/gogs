@@ -68,9 +68,10 @@ func withRepoAdmin(c flamego.Context, logger *logx.Logger, repoCtx *repoContext)
 type repoMirrorSettings struct {
 	// Address includes the credentials, which only admins of the repository
 	// see.
-	Address     string `json:"address"`
-	Interval    int    `json:"interval"`
-	EnablePrune bool   `json:"enablePrune"`
+	Address       string `json:"address"`
+	Interval      int    `json:"interval"`
+	EnablePrune   bool   `json:"enablePrune"`
+	SkipTLSVerify bool   `json:"skipTLSVerify"`
 	// LastSyncedAt is only sent for mirrors that synced since they were
 	// created.
 	LastSyncedAt *time.Time `json:"lastSyncedAt,omitempty"`
@@ -194,9 +195,10 @@ func getRepoSettings(c flamego.Context, logger *logx.Logger, viewer *database.Us
 			return http.StatusInternalServerError, nil, errors.Wrap(err, "get mirror")
 		}
 		settings.Mirror = &repoMirrorSettings{
-			Address:     mirror.RawAddress(),
-			Interval:    mirror.Interval,
-			EnablePrune: mirror.EnablePrune,
+			Address:       mirror.RawAddress(),
+			Interval:      mirror.Interval,
+			EnablePrune:   mirror.EnablePrune,
+			SkipTLSVerify: mirror.SkipTLSVerify(),
 		}
 		if mirror.LastSyncUnix > 0 {
 			settings.Mirror.LastSyncedAt = &mirror.LastSync
@@ -315,9 +317,10 @@ func deleteRepoAvatar(logger *logx.Logger, rc *repoAdminContext) (statusCode int
 }
 
 type repoMirrorRequest struct {
-	Address     string `json:"address" validate:"required"`
-	Interval    int    `json:"interval"`
-	EnablePrune bool   `json:"enablePrune"`
+	Address       string `json:"address" validate:"required"`
+	Interval      int    `json:"interval"`
+	EnablePrune   bool   `json:"enablePrune"`
+	SkipTLSVerify bool   `json:"skipTLSVerify"`
 }
 
 // putRepoMirror changes where and how often a mirror syncs from.
@@ -359,6 +362,10 @@ func putRepoMirror(r *http.Request, logger *logx.Logger, l i18n.Locale, viewer *
 	if err = mirror.SaveAddress(r.Context(), remoteAddr); err != nil {
 		logger.Error("Failed to save mirror address", "repoID", repo.ID, "error", err)
 		return http.StatusInternalServerError, nil, errors.Wrap(err, "save address")
+	}
+	if err = mirror.SaveSkipTLSVerify(r.Context(), req.SkipTLSVerify); err != nil {
+		logger.Error("Failed to save mirror TLS verification setting", "repoID", repo.ID, "error", err)
+		return http.StatusInternalServerError, nil, errors.Wrap(err, "save TLS verification setting")
 	}
 	return http.StatusNoContent, nil, nil
 }

@@ -1289,9 +1289,10 @@ func (s *RepositoriesStore) Migrate(ctx context.Context, logger *logx.Logger, do
 		ctx, cancel := git.WithTimeout(ctx, migrateTimeout)
 		defer cancel()
 		return git.Clone(ctx, url, dst, git.CloneOptions{
-			Mirror: true,
-			Quiet:  true,
-			Envs:   mirrorGitEnv(),
+			Mirror:        true,
+			Quiet:         true,
+			SkipTLSVerify: opts.SkipTLSVerify,
+			Envs:          mirrorGitEnv(opts.SkipTLSVerify),
 		})
 	}
 
@@ -1300,7 +1301,7 @@ func (s *RepositoriesStore) Migrate(ctx context.Context, logger *logx.Logger, do
 		return repo, errors.Newf("clone: %v", err)
 	}
 
-	wikiRemotePath := wikiRemoteURL(opts.RemoteAddr)
+	wikiRemotePath := wikiRemoteURL(opts.RemoteAddr, opts.SkipTLSVerify)
 	if len(wikiRemotePath) > 0 {
 		RemoveAllWithNotice(logger, "Repository wiki path erase before creation", wikiPath)
 		if err := mirrorClone(wikiRemotePath, wikiPath); err != nil {
@@ -2223,12 +2224,38 @@ func lockRepository(tx *gorm.DB, id int64) (bool, error) {
 }
 
 type MigrateRepoOptions struct {
-	Name        string
-	Description string
-	IsPrivate   bool
-	IsUnlisted  bool
-	IsMirror    bool
-	RemoteAddr  string
+	Name          string
+	Description   string
+	IsPrivate     bool
+	IsUnlisted    bool
+	IsMirror      bool
+	SkipTLSVerify bool
+	RemoteAddr    string
+}
+
+// IsTLSVerificationError reports whether a Git command failed because the
+// remote HTTPS server's TLS certificate could not be verified (e.g., a
+// self-signed certificate or untrusted CA).
+func IsTLSVerificationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"ssl certificate problem",
+		"server certificate verification failed",
+		"peer's certificate issuer is not recognized",
+		"peer certificate cannot be authenticated",
+		"unable to get local issuer certificate",
+		"self-signed certificate",
+		"self signed certificate",
+		"x509: certificate signed by unknown authority",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 /*
@@ -2239,11 +2266,11 @@ var commonWikiURLSuffixes = []string{".wiki.git", ".git/wiki"}
 
 // wikiRemoteURL returns accessible repository URL for wiki if exists.
 // Otherwise, it returns an empty string.
-func wikiRemoteURL(remote string) string {
+func wikiRemoteURL(remote string, skipTLSVerify bool) string {
 	remote = strings.TrimSuffix(remote, ".git")
 	for _, suffix := range commonWikiURLSuffixes {
 		wikiURL := remote + suffix
-		if isMirrorURLAccessible(time.Minute, wikiURL) {
+		if isMirrorURLAccessible(time.Minute, wikiURL, skipTLSVerify) {
 			return wikiURL
 		}
 	}
@@ -2305,6 +2332,19 @@ func cleanUpMigrateGitConfig(configPath string) error {
 	}
 	for sub, sec := range cfg.Subsections("remote") {
 		if sub == "origin" {
+			cfg.DeleteSection(sec.Name())
+		}
+	}
+	for _, sec := range cfg.Sections() {
+		if !strings.EqualFold(sec.Name(), "http") {
+			continue
+		}
+		for _, key := range sec.Keys() {
+			if strings.EqualFold(key.Name(), "sslVerify") {
+				sec.DeleteKey(key.Name())
+			}
+		}
+		if len(sec.Keys()) == 0 {
 			cfg.DeleteSection(sec.Name())
 		}
 	}

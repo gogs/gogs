@@ -283,3 +283,34 @@ func TestRepository_Push_ExpectedOldID(t *testing.T) {
 	assert.Error(t, local.Push(ctx, remotePath, second+":refs/heads/b", PushOptions{ExpectedOldID: second}))
 	require.NoError(t, local.Push(ctx, remotePath, second+":refs/heads/b", PushOptions{ExpectedOldID: first}))
 }
+
+func TestCloneSkipTLSVerifyAndLocalConfig(t *testing.T) {
+	ctx := t.Context()
+	dst := filepath.Join(t.TempDir(), "mirror.git")
+
+	require.NoError(t, Clone(ctx, testrepo.Path(), dst, CloneOptions{
+		Mirror:        true,
+		Quiet:         true,
+		SkipTLSVerify: true,
+	}))
+
+	r, err := Open(dst)
+	require.NoError(t, err)
+
+	val, err := r.ConfigGet(ctx, "http.sslVerify")
+	require.NoError(t, err)
+	assert.Equal(t, "false", val)
+
+	require.NoError(t, r.ConfigUnset(ctx, "http.sslVerify"))
+	val, err = r.ConfigGet(ctx, "http.sslVerify")
+	require.NoError(t, err)
+	assert.Empty(t, val)
+
+	// Unsetting a missing key is a no-op.
+	require.NoError(t, r.ConfigUnset(ctx, "http.sslVerify"))
+
+	require.NoError(t, r.ConfigSet(ctx, "http.sslVerify", "false"))
+	val, err = r.ConfigGet(ctx, "http.sslVerify")
+	require.NoError(t, err)
+	assert.Equal(t, "false", val)
+}

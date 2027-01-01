@@ -442,6 +442,7 @@ export function RepoMigrate({ options, mirror }: { options: RepoNewOptions; mirr
     cloneAddr: "",
     authUsername: "",
     authPassword: "",
+    skipTLSVerify: false,
     mirror,
   }));
   const [authOpen, setAuthOpen] = useState(false);
@@ -485,6 +486,19 @@ export function RepoMigrate({ options, mirror }: { options: RepoNewOptions; mirr
           onChange={(e) => setForm({ ...form, cloneAddr: e.target.value })}
         />
       </FormField>
+      <CheckboxField
+        id="skipTLSVerify"
+        label={
+          <>
+            <span className="font-medium">{t("repo.migrate.skip_tls_verify")}</span>
+            <span className="mt-0.5 block text-(--color-muted-foreground)">
+              {t("repo.migrate.skip_tls_verify_desc")}
+            </span>
+          </>
+        }
+        checked={form.skipTLSVerify}
+        onChange={(skipTLSVerify) => setForm({ ...form, skipTLSVerify })}
+      />
       <div className="flex flex-col gap-5">
         <button
           type="button"

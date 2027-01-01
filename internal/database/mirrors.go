@@ -154,6 +154,51 @@ func (m *Mirror) SaveAddress(ctx context.Context, addr string) error {
 	return nil
 }
 
+// SkipTLSVerify reports whether TLS certificate verification is disabled in
+// the mirror repository's local Git configuration.
+func (m *Mirror) SkipTLSVerify() bool {
+	cfg, err := ini.Load(m.Repo.GitConfigPath(), ini.IgnoreInlineComment(true))
+	if err != nil {
+		handleLogger().Error("Failed to load Git config", "error", err)
+		return false
+	}
+	for _, section := range cfg.Sections() {
+		if !strings.EqualFold(section.Name(), "http") {
+			continue
+		}
+		for _, key := range section.Keys() {
+			if strings.EqualFold(key.Name(), "sslVerify") {
+				return !key.MustBool(true)
+			}
+		}
+	}
+	return false
+}
+
+// SaveSkipTLSVerify updates http.sslVerify in the local Git configuration of
+// the mirror repository (and its wiki repository when present).
+func (m *Mirror) SaveSkipTLSVerify(ctx context.Context, skip bool) error {
+	apply := func(repoPath string) error {
+		gitRepo, err := git.Open(repoPath)
+		if err != nil {
+			return err
+		}
+		if skip {
+			return gitRepo.ConfigSet(ctx, "http.sslVerify", "false")
+		}
+		return gitRepo.ConfigUnset(ctx, "http.sslVerify")
+	}
+	if err := apply(m.Repo.RepoPath()); err != nil {
+		return errors.Wrap(err, "update repository http.sslVerify")
+	}
+	if m.Repo.HasWiki() {
+		if err := apply(m.Repo.WikiPath()); err != nil {
+			return errors.Wrap(err, "update wiki http.sslVerify")
+		}
+	}
+	return nil
+}
+
 // MirrorsStore is the storage layer for the sync settings of mirror
 // repositories.
 type MirrorsStore struct {
@@ -356,38 +401,49 @@ func parseRemoteUpdateOutput(logger *logx.Logger, output string) []*mirrorSyncRe
 
 // mirrorGitEnv returns the environment variables used by every remote network
 // operation against a mirror source.
-func mirrorGitEnv() []string {
+func mirrorGitEnv(skipTLSVerify bool) []string {
 	// Append to the Git configuration that the server environment may already pass
 	// through GIT_CONFIG_* (e.g., "http.proxy"), instead of replacing it.
 	existingGitConfigCount := 0
 	if count, err := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT")); err == nil && count > 0 {
 		existingGitConfigCount = count
 	}
-	return []string{
+	added := 1
+	if skipTLSVerify {
+		added = 2
+	}
+	envs := []string{
 		// Disabling HTTP redirects prevents an attacker-controlled public URL from
 		// redirecting to an internal endpoint that the up-front clone address
 		// validation would otherwise have blocked.
-		"GIT_CONFIG_COUNT=" + strconv.Itoa(existingGitConfigCount+1),
+		"GIT_CONFIG_COUNT=" + strconv.Itoa(existingGitConfigCount+added),
 		"GIT_CONFIG_KEY_" + strconv.Itoa(existingGitConfigCount) + "=http.followRedirects",
 		"GIT_CONFIG_VALUE_" + strconv.Itoa(existingGitConfigCount) + "=false",
-
-		// Keep git non-interactive during mirror operations. Without these, a
-		// network failure or a missing remote endpoint can make git ask for
-		// credentials and stall the server-side process waiting on a terminal that
-		// never responds.
+	}
+	if skipTLSVerify {
+		envs = append(envs,
+			"GIT_CONFIG_KEY_"+strconv.Itoa(existingGitConfigCount+1)+"=http.sslVerify",
+			"GIT_CONFIG_VALUE_"+strconv.Itoa(existingGitConfigCount+1)+"=false",
+		)
+	}
+	// Keep git non-interactive during mirror operations. Without these, a
+	// network failure or a missing remote endpoint can make git ask for
+	// credentials and stall the server-side process waiting on a terminal that
+	// never responds.
+	return append(envs,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_ASKPASS=/bin/true",
 		"GCM_INTERACTIVE=Never",
-	}
+	)
 }
 
 // remoteDefaultBranch returns the branch that HEAD of the mirror source in
 // given URL points to.
-func remoteDefaultBranch(timeout time.Duration, url string) (string, error) {
+func remoteDefaultBranch(timeout time.Duration, url string, skipTLSVerify bool) (string, error) {
 	ctx, cancel := git.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	ref, err := git.RemoteHEAD(ctx, url, git.RemoteHEADOptions{
-		Envs: mirrorGitEnv(),
+		Envs: mirrorGitEnv(skipTLSVerify),
 	})
 	if err != nil {
 		return "", err
@@ -398,24 +454,24 @@ func remoteDefaultBranch(timeout time.Duration, url string) (string, error) {
 // isMirrorURLAccessible reports whether the given remote URL is reachable
 // without following HTTP redirects, matching the redirect policy used by the
 // mirror clone and sync.
-func isMirrorURLAccessible(timeout time.Duration, url string) bool {
+func isMirrorURLAccessible(timeout time.Duration, url string, skipTLSVerify bool) bool {
 	ctx, cancel := git.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	_, err := git.LsRemote(ctx, url, git.LsRemoteOptions{
 		Patterns: []string{"HEAD"},
-		Envs:     mirrorGitEnv(),
+		Envs:     mirrorGitEnv(skipTLSVerify),
 	})
 	return err == nil
 }
 
 // mirrorRemoteUpdate fetches updates for the mirror repository in given path,
 // and returns the output that reports updated references.
-func mirrorRemoteUpdate(timeout time.Duration, repoPath string, prune bool) (string, error) {
+func mirrorRemoteUpdate(timeout time.Duration, repoPath string, prune, skipTLSVerify bool) (string, error) {
 	ctx, cancel := git.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	return git.RepoRemoteUpdate(ctx, repoPath, git.RemoteUpdateOptions{
 		Prune: prune,
-		Envs:  mirrorGitEnv(),
+		Envs:  mirrorGitEnv(skipTLSVerify),
 	})
 }
 
@@ -443,7 +499,8 @@ func (m *Mirror) runSync(logger *logx.Logger) ([]*mirrorSyncResult, bool) {
 
 	// Do a fast-fail test against the repository URL to ensure it is accessible,
 	// to prevent long blocking on URL resolution without syncing anything.
-	if !isMirrorURLAccessible(time.Minute, rawAddr) {
+	skipTLSVerify := m.SkipTLSVerify()
+	if !isMirrorURLAccessible(time.Minute, rawAddr, skipTLSVerify) {
 		desc := fmt.Sprintf("Source URL of mirror repository '%s' is not accessible: %s", m.Repo.FullName(), m.MosaicsAddress())
 		if err := Handle.Notices().Create(context.TODO(), NoticeTypeRepository, desc); err != nil {
 			logger.Error("Failed to create repository notice", "error", err)
@@ -451,7 +508,7 @@ func (m *Mirror) runSync(logger *logx.Logger) ([]*mirrorSyncResult, bool) {
 		return nil, false
 	}
 
-	output, err := mirrorRemoteUpdate(timeout, repoPath, m.EnablePrune)
+	output, err := mirrorRemoteUpdate(timeout, repoPath, m.EnablePrune, skipTLSVerify)
 	if err != nil {
 		logger.Error("Failed to update mirror repository", "repoPath", repoPath, "error", err)
 		if err = Handle.Notices().Create(
@@ -470,7 +527,7 @@ func (m *Mirror) runSync(logger *logx.Logger) ([]*mirrorSyncResult, bool) {
 
 	if m.Repo.HasWiki() {
 		// Even if wiki sync failed, we still want results from the main repository.
-		if _, err := mirrorRemoteUpdate(timeout, wikiPath, true); err != nil {
+		if _, err := mirrorRemoteUpdate(timeout, wikiPath, true, skipTLSVerify); err != nil {
 			logger.Error("Failed to update mirror wiki repository", "wikiPath", wikiPath, "error", err)
 			if err = Handle.Notices().Create(
 				context.TODO(),
@@ -549,7 +606,7 @@ func SyncMirrors(logger *logx.Logger) {
 		}
 
 		if !m.Repo.IsEmpty && !git.RepoHasBranch(ctx, m.Repo.RepoPath(), m.Repo.DefaultBranch) {
-			branch, err := remoteDefaultBranch(time.Duration(conf.Git.Timeout.Mirror)*time.Second, m.RawAddress())
+			branch, err := remoteDefaultBranch(time.Duration(conf.Git.Timeout.Mirror)*time.Second, m.RawAddress(), m.SkipTLSVerify())
 			if err != nil {
 				logger.Error("Failed to get default branch of mirror source", "repoID", m.RepoID, "error", err)
 			} else if err = m.Repo.setDefaultBranchIfMissing(ctx, branch); err != nil {

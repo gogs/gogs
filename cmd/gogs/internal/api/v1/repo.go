@@ -270,15 +270,16 @@ func createOrgRepo(c *apiContext, opt createRepoRequest) {
 }
 
 type migrateRepoRequest struct {
-	CloneAddr    string `json:"clone_addr" binding:"Required"`
-	AuthUsername string `json:"auth_username"`
-	AuthPassword string `json:"auth_password"`
-	UID          int64  `json:"uid" binding:"Required"`
-	RepoName     string `json:"repo_name" binding:"Required;AlphaDashDot;MaxSize(100)"`
-	Mirror       bool   `json:"mirror"`
-	Private      bool   `json:"private"`
-	Unlisted     bool   `json:"unlisted"`
-	Description  string `json:"description" binding:"MaxSize(512)"`
+	CloneAddr     string `json:"clone_addr" binding:"Required"`
+	AuthUsername  string `json:"auth_username"`
+	AuthPassword  string `json:"auth_password"`
+	SkipTLSVerify bool   `json:"skip_tls_verify"`
+	UID           int64  `json:"uid" binding:"Required"`
+	RepoName      string `json:"repo_name" binding:"Required;AlphaDashDot;MaxSize(100)"`
+	Mirror        bool   `json:"mirror"`
+	Private       bool   `json:"private"`
+	Unlisted      bool   `json:"unlisted"`
+	Description   string `json:"description" binding:"MaxSize(512)"`
 }
 
 func migrate(c *apiContext, f migrateRepoRequest) {
@@ -339,11 +340,13 @@ func migrate(c *apiContext, f migrateRepoRequest) {
 	}
 
 	repo, err := database.Handle.Repositories().Migrate(c.Request().Context(), c.Logger, c.User, ctxUser, database.MigrateRepoOptions{
-		Name:        f.RepoName,
-		Description: f.Description,
-		IsPrivate:   f.Private || conf.Repository.ForcePrivate,
-		IsMirror:    f.Mirror,
-		RemoteAddr:  remoteAddr,
+		Name:          f.RepoName,
+		Description:   f.Description,
+		IsPrivate:     f.Private || conf.Repository.ForcePrivate,
+		IsUnlisted:    f.Unlisted,
+		IsMirror:      f.Mirror,
+		SkipTLSVerify: f.SkipTLSVerify,
+		RemoteAddr:    remoteAddr,
 	})
 	if err != nil {
 		if repo != nil {
@@ -354,6 +357,8 @@ func migrate(c *apiContext, f migrateRepoRequest) {
 
 		if database.IsErrReachLimitOfRepo(err) {
 			c.ErrorStatus(http.StatusUnprocessableEntity, err)
+		} else if database.IsTLSVerificationError(err) {
+			c.ErrorStatus(http.StatusBadGateway, errors.New(database.HandleMirrorCredentials(err.Error(), true)))
 		} else {
 			c.Error(errors.New(database.HandleMirrorCredentials(err.Error(), true)), "migrate repository")
 		}
