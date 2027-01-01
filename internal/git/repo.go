@@ -279,6 +279,7 @@ func (r *Repository) ShowNameStatus(ctx context.Context, rev string) (_ *NameSta
 	defer func() { endSpan(span, err) }()
 
 	fileStatus := &NameStatus{}
+	var scanErr error
 	stdout, w := io.Pipe()
 	done := make(chan struct{})
 	go func() {
@@ -298,6 +299,7 @@ func (r *Repository) ShowNameStatus(ctx context.Context, rev string) (_ *NameSta
 				fileStatus.Modified = append(fileStatus.Modified, fields[1])
 			}
 		}
+		scanErr = scanner.Err()
 		done <- struct{}{}
 	}()
 
@@ -310,6 +312,9 @@ func (r *Repository) ShowNameStatus(ctx context.Context, rev string) (_ *NameSta
 	}
 
 	<-done
+	if scanErr != nil {
+		return nil, scanErr
+	}
 	return fileStatus, nil
 }
 
