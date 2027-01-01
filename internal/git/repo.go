@@ -134,6 +134,8 @@ type CloneOptions struct {
 	Bare bool
 	// Indicates whether to suppress the log output.
 	Quiet bool
+	// Indicates whether to skip verifying the TLS certificate of an HTTPS remote.
+	SkipTLSVerify bool
 	// The additional environment variables to run the command with.
 	Envs []string
 }
@@ -162,6 +164,9 @@ func Clone(ctx context.Context, url, dst string, opts ...CloneOptions) (err erro
 	}
 	if opt.Quiet {
 		args = append(args, "--quiet")
+	}
+	if opt.SkipTLSVerify {
+		args = append(args, "--config", "http.sslVerify=false")
 	}
 
 	args = append(args, "--end-of-options", url, dst)
@@ -484,4 +489,45 @@ func RepoGC(ctx context.Context, repoPath string, opts ...GCOptions) error {
 		return err
 	}
 	return r.GC(ctx, opts...)
+}
+
+// ConfigGet returns the value of given key in the local Git configuration of
+// the repository, or an empty string when the key is not set.
+//
+// Docs: https://git-scm.com/docs/git-config
+func (r *Repository) ConfigGet(ctx context.Context, key string) (_ string, err error) {
+	ctx, span := tracer.Start(ctx, "git.Repository.ConfigGet", trace.WithAttributes(attribute.String("git.dir", r.path), attribute.String("git.config.key", key)))
+	defer func() { endSpan(span, err) }()
+
+	stdout, err := exec(ctx, r.path, []string{"config", "--local", "--get", "--end-of-options", key}, nil)
+	if err != nil {
+		if isExitStatus(err, 1) {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(stdout)), nil
+}
+
+// ConfigSet sets given key to the value in the local Git configuration of the
+// repository.
+func (r *Repository) ConfigSet(ctx context.Context, key, value string) (err error) {
+	ctx, span := tracer.Start(ctx, "git.Repository.ConfigSet", trace.WithAttributes(attribute.String("git.dir", r.path), attribute.String("git.config.key", key)))
+	defer func() { endSpan(span, err) }()
+
+	_, err = exec(ctx, r.path, []string{"config", "--local", "--end-of-options", key, value}, nil)
+	return err
+}
+
+// ConfigUnset removes given key from the local Git configuration of the
+// repository. Unsetting a key that is not set is a no-op.
+func (r *Repository) ConfigUnset(ctx context.Context, key string) (err error) {
+	ctx, span := tracer.Start(ctx, "git.Repository.ConfigUnset", trace.WithAttributes(attribute.String("git.dir", r.path), attribute.String("git.config.key", key)))
+	defer func() { endSpan(span, err) }()
+
+	_, err = exec(ctx, r.path, []string{"config", "--local", "--unset-all", "--end-of-options", key}, nil)
+	if err != nil && isExitStatus(err, 5) {
+		return nil
+	}
+	return err
 }

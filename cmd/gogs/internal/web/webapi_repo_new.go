@@ -237,15 +237,16 @@ func postRepoCreate(c flamego.Context, logger *logx.Logger, l i18n.Locale, viewe
 }
 
 type repoMigrateRequest struct {
-	CloneAddr    string `json:"cloneAddr" validate:"required"`
-	AuthUsername string `json:"authUsername"`
-	AuthPassword string `json:"authPassword"`
-	OwnerID      int64  `json:"ownerID"`
-	RepoName     string `json:"name" validate:"required,alphadashdot,max=100"`
-	Mirror       bool   `json:"mirror"`
-	Private      bool   `json:"private"`
-	Unlisted     bool   `json:"unlisted"`
-	Description  string `json:"description" validate:"max=512"`
+	CloneAddr     string `json:"cloneAddr" validate:"required"`
+	AuthUsername  string `json:"authUsername"`
+	AuthPassword  string `json:"authPassword"`
+	SkipTLSVerify bool   `json:"skipTLSVerify"`
+	OwnerID       int64  `json:"ownerID"`
+	RepoName      string `json:"name" validate:"required,alphadashdot,max=100"`
+	Mirror        bool   `json:"mirror"`
+	Private       bool   `json:"private"`
+	Unlisted      bool   `json:"unlisted"`
+	Description   string `json:"description" validate:"max=512"`
 }
 
 // cloneAddrError returns the status code and the message for an address to
@@ -300,12 +301,13 @@ func postRepoMigrate(c flamego.Context, logger *logx.Logger, l i18n.Locale, view
 	}
 
 	repo, err := database.Handle.Repositories().Migrate(c.Request().Context(), logger, viewer, owner, database.MigrateRepoOptions{
-		Name:        req.RepoName,
-		Description: req.Description,
-		IsPrivate:   req.Private || conf.Repository.ForcePrivate,
-		IsUnlisted:  req.Unlisted,
-		IsMirror:    req.Mirror,
-		RemoteAddr:  remoteAddr,
+		Name:          req.RepoName,
+		Description:   req.Description,
+		IsPrivate:     req.Private || conf.Repository.ForcePrivate,
+		IsUnlisted:    req.Unlisted,
+		IsMirror:      req.Mirror,
+		SkipTLSVerify: req.SkipTLSVerify,
+		RemoteAddr:    remoteAddr,
 	})
 	if err == nil {
 		return http.StatusCreated, &repoCreated{Owner: owner.Name, Name: repo.Name}, nil
@@ -327,6 +329,10 @@ func postRepoMigrate(c flamego.Context, logger *logx.Logger, l i18n.Locale, view
 		strings.Contains(err.Error(), "could not read Username"):
 		msg := l.Tr("form::auth_failed", "error", reason)
 		return http.StatusUnprocessableEntity, &bindingErrorResponse{Fields: fieldErrors{"authUsername": &msg, "authPassword": nil}}, nil
+	case database.IsTLSVerificationError(err):
+		logger.Error("Failed to verify TLS certificate while migrating repository", "ownerName", owner.Name, "repoName", req.RepoName, "error", reason)
+		msg := l.Tr("repo::migrate.tls_verify_failed", "error", reason)
+		return http.StatusBadGateway, &bindingErrorResponse{Fields: fieldErrors{"cloneAddr": &msg}}, nil
 	case strings.Contains(err.Error(), "fatal:"):
 		logger.Error("Failed to migrate repository", "ownerName", owner.Name, "repoName", req.RepoName, "error", reason)
 		msg := l.Tr("repo::migrate.failed", "error", reason)

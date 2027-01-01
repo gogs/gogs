@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"unknwon.dev/x/logx"
@@ -255,9 +256,9 @@ From https://try.gogs.io/unknwon/upsteam
 }
 
 func TestMirrorGitEnv(t *testing.T) {
-	gitConfigGet := func(t *testing.T, key string) string {
+	gitConfigGet := func(t *testing.T, skipTLSVerify bool, key string) string {
 		cmd := exec.Command("git", "config", "--get", key)
-		cmd.Env = append(os.Environ(), mirrorGitEnv()...)
+		cmd.Env = append(os.Environ(), mirrorGitEnv(skipTLSVerify)...)
 		output, err := cmd.Output()
 		require.NoError(t, err, key)
 		return strings.TrimSpace(string(output))
@@ -265,16 +266,37 @@ func TestMirrorGitEnv(t *testing.T) {
 
 	t.Run("no inherited configuration", func(t *testing.T) {
 		t.Setenv("GIT_CONFIG_COUNT", "")
-		assert.Equal(t, "false", gitConfigGet(t, "http.followRedirects"))
+		assert.Equal(t, "false", gitConfigGet(t, false, "http.followRedirects"))
+
+		cmd := exec.Command("git", "config", "--get", "http.sslVerify")
+		cmd.Env = append(os.Environ(), mirrorGitEnv(false)...)
+		assert.Error(t, cmd.Run())
 	})
 
 	t.Run("keeps inherited configuration", func(t *testing.T) {
 		t.Setenv("GIT_CONFIG_COUNT", "1")
 		t.Setenv("GIT_CONFIG_KEY_0", "http.proxy")
 		t.Setenv("GIT_CONFIG_VALUE_0", "http://proxy.example.com:3128")
-		assert.Equal(t, "false", gitConfigGet(t, "http.followRedirects"))
-		assert.Equal(t, "http://proxy.example.com:3128", gitConfigGet(t, "http.proxy"))
+		assert.Equal(t, "false", gitConfigGet(t, false, "http.followRedirects"))
+		assert.Equal(t, "http://proxy.example.com:3128", gitConfigGet(t, false, "http.proxy"))
 	})
+
+	t.Run("skip TLS verification", func(t *testing.T) {
+		t.Setenv("GIT_CONFIG_COUNT", "1")
+		t.Setenv("GIT_CONFIG_KEY_0", "http.proxy")
+		t.Setenv("GIT_CONFIG_VALUE_0", "http://proxy.example.com:3128")
+		assert.Equal(t, "false", gitConfigGet(t, true, "http.followRedirects"))
+		assert.Equal(t, "false", gitConfigGet(t, true, "http.sslVerify"))
+		assert.Equal(t, "http://proxy.example.com:3128", gitConfigGet(t, true, "http.proxy"))
+	})
+}
+
+func TestIsTLSVerificationError(t *testing.T) {
+	assert.False(t, IsTLSVerificationError(nil))
+	assert.False(t, IsTLSVerificationError(errors.New("fatal: repository not found")))
+	assert.True(t, IsTLSVerificationError(errors.New("fatal: unable to access 'https://example.com/a/b.git/': SSL certificate problem: self-signed certificate")))
+	assert.True(t, IsTLSVerificationError(errors.New("fatal: unable to access 'https://example.com/a/b.git/': Peer's Certificate issuer is not recognized.")))
+	assert.True(t, IsTLSVerificationError(errors.New("fatal: server certificate verification failed. CAfile: none CRLfile: none")))
 }
 
 func TestRemoteDefaultBranch(t *testing.T) {
@@ -292,7 +314,7 @@ func TestRemoteDefaultBranch(t *testing.T) {
 	git(t, source, "branch", "release/v1")
 	git(t, source, "symbolic-ref", "HEAD", "refs/heads/release/v1")
 
-	got, err := remoteDefaultBranch(time.Minute, source)
+	got, err := remoteDefaultBranch(time.Minute, source, false)
 	require.NoError(t, err)
 	assert.Equal(t, "release/v1", got)
 }

@@ -388,6 +388,7 @@ function MirrorSettings({ owner, name, mirror }: { owner: string; name: string; 
     address: mirror.address,
     interval: String(mirror.interval),
     enablePrune: mirror.enablePrune,
+    skipTLSVerify: mirror.skipTLSVerify,
   });
   const save = useMutation({
     mutationFn: () => updateRepoMirror(owner, name, { ...form, interval: Number(form.interval) }),
@@ -458,6 +459,19 @@ function MirrorSettings({ owner, name, mirror }: { owner: string; name: string; 
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
               />
             </FormField>
+            <CheckboxField
+              id="skipTLSVerify"
+              label={
+                <>
+                  <span className="font-medium">{t("repo.migrate.skip_tls_verify")}</span>
+                  <span className="mt-0.5 block text-(--color-muted-foreground)">
+                    {t("repo.migrate.skip_tls_verify_desc")}
+                  </span>
+                </>
+              }
+              checked={form.skipTLSVerify}
+              onChange={(skipTLSVerify) => setForm({ ...form, skipTLSVerify })}
+            />
             <div>
               <Button type="submit">{t("repo.settings.update_settings")}</Button>
             </div>

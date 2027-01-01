@@ -149,6 +149,7 @@ export interface RepoMigrateForm extends RepoNewForm {
   cloneAddr: string;
   authUsername: string;
   authPassword: string;
+  skipTLSVerify: boolean;
   mirror: boolean;
 }
 
@@ -215,6 +216,7 @@ export interface RepoMirrorSettings {
   address: string;
   interval: number;
   enablePrune: boolean;
+  skipTLSVerify: boolean;
   // Only sent for mirrors that synced since they were created.
   lastSyncedAt?: string;
 }
@@ -285,7 +287,7 @@ export function deleteRepoAvatar(owner: string, name: string) {
 export function updateRepoMirror(
   owner: string,
   name: string,
-  form: { address: string; interval: number; enablePrune: boolean },
+  form: { address: string; interval: number; enablePrune: boolean; skipTLSVerify: boolean },
 ) {
   return submit<void>("PUT", repoSettingsURL(owner, name, "/mirror"), form);
 }
